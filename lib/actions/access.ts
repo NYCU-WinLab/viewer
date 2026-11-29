@@ -1,7 +1,7 @@
 import { and, eq, gt, isNull } from "drizzle-orm"
 
 import type { Actor } from "@/lib/actions/define"
-import { db } from "@/lib/db"
+import { db, type Db } from "@/lib/db"
 import {
   documentGrants,
   documents,
@@ -12,15 +12,20 @@ import {
 
 export type Access = Role | "owner"
 
+/** The pool, or a transaction: a check made inside a transaction that holds
+ * the document's row lock sees the grants as they are under that lock. */
+type Reader = Pick<Db, "select">
+
 const rank: Record<Access, number> = { view: 1, comment: 2, edit: 3, owner: 4 }
 
 /** What the member may do with a document, or null when they may not see
  * it at all (missing documents look the same, so ids leak nothing). */
 export async function accessTo(
   actor: Actor,
-  documentId: string
+  documentId: string,
+  reader: Reader = db
 ): Promise<Access | null> {
-  const [row] = await db
+  const [row] = await reader
     .select({ ownerId: documents.ownerId, role: documentGrants.role })
     .from(documents)
     .leftJoin(
@@ -37,7 +42,7 @@ export async function accessTo(
   if (row.role) return row.role
   // A guest: their link's role, while the link is active and is for this
   // document. Guests never own documents or hold grants.
-  const [guest] = await db
+  const [guest] = await reader
     .select({ role: guestLinks.role })
     .from(user)
     .innerJoin(guestLinks, eq(guestLinks.id, user.guestLinkId))
@@ -57,9 +62,10 @@ export async function accessTo(
 export async function requireAccess(
   actor: Actor,
   documentId: string,
-  needed: Access
+  needed: Access,
+  reader: Reader = db
 ) {
-  const access = await accessTo(actor, documentId)
+  const access = await accessTo(actor, documentId, reader)
   if (!access) throw new Error("找不到這份文件")
   if (rank[access] < rank[needed])
     throw new Error(
