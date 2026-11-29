@@ -395,8 +395,8 @@ export const shareDocument = defineAction({
   kind: "mutation",
   input: z.object({ id, memberId: z.string().min(1), role }),
   run: async (actor, input) => {
-    const access = await requireAccess(actor, input.id, "edit")
-    if (input.role === "edit" && access !== "owner")
+    const before = await requireAccess(actor, input.id, "edit")
+    if (input.role === "edit" && before !== "owner")
       throw new Error("只有擁有者可以給編輯權限")
     const userId = await memberUserId(input.memberId)
     const { name, added } = await db.transaction(async (tx) => {
@@ -406,6 +406,12 @@ export const shareDocument = defineAction({
         .from(documents)
         .where(eq(documents.id, input.id))
         .for("update")
+      if (!doc) throw new Error("找不到這份文件")
+      // Checked again under the lock: an editor the owner demoted while
+      // this ran must not change anyone's role.
+      const access = await requireAccess(actor, input.id, "edit", tx)
+      if (input.role === "edit" && access !== "owner")
+        throw new Error("只有擁有者可以給編輯權限")
       if (doc.ownerId === userId) throw new Error("擁有者本來就有全部權限")
       const [current] = await tx
         .select({ role: documentGrants.role })
@@ -485,7 +491,7 @@ export const unshareDocument = defineAction({
     userId: z.uuid().transform((value) => value.toLowerCase()),
   }),
   run: async (actor, input) => {
-    const access = await requireAccess(actor, input.id, "edit")
+    await requireAccess(actor, input.id, "edit")
     const where = and(
       eq(documentGrants.documentId, input.id),
       eq(documentGrants.userId, input.userId)
@@ -496,6 +502,9 @@ export const unshareDocument = defineAction({
         .from(documents)
         .where(eq(documents.id, input.id))
         .for("update")
+      // Checked again under the lock: an editor the owner demoted while
+      // this ran must not remove anyone. A deleted document reads missing.
+      const access = await requireAccess(actor, input.id, "edit", tx)
       const [grant] = await tx
         .select({ role: documentGrants.role })
         .from(documentGrants)
