@@ -149,7 +149,7 @@ function Status({
       <div className="flex flex-col items-center gap-4 py-24 text-center">
         <p className="text-destructive">{article.error ?? "轉換失敗"}</p>
         {canStart && (
-          <Button onClick={onRetry} disabled={starting}>
+          <Button variant="outline" onClick={onRetry} disabled={starting}>
             再試一次
           </Button>
         )}
