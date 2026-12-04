@@ -237,3 +237,31 @@ Table 2: Rates.
   expect(figures[1].caption).toBe("Table 2: Rates.")
   expect(figures[1].table).toContain("| C | D |")
 })
+
+test("a fence or equation with a huge run of spaces parses fast", () => {
+  for (const open of ["```", "$$"]) {
+    const markdown = `${open}\n${" ".repeat(200_000)}x\n${open}`
+    const started = performance.now()
+    const { blocks } = parseArticle([{ index: 0, markdown }], "v1-fig")
+    expect(performance.now() - started).toBeLessThan(1000)
+    expect(blocks.length).toBe(1)
+  }
+})
+
+test("a long run of joined chunks parses fast and keeps its mentions", () => {
+  const markdown = Array(20_000).fill("a fig 1 b,").join("\n\n")
+  const started = performance.now()
+  const { blocks } = parseArticle([{ index: 0, markdown }], "v1-fig")
+  expect(performance.now() - started).toBeLessThan(1000)
+  expect(blocks.length).toBe(1)
+  const block = blocks[0]
+  expect(block.kind === "paragraph" && block.mentions).toEqual(["fig:1"])
+})
+
+test("many separate paragraphs parse fast", () => {
+  const markdown = Array(40_000).fill("A sentence.").join("\n\n")
+  const started = performance.now()
+  const { blocks } = parseArticle([{ index: 0, markdown }], "v1-fig")
+  expect(performance.now() - started).toBeLessThan(1000)
+  expect(blocks.length).toBe(40_000)
+})
