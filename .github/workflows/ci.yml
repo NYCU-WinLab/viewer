@@ -17,6 +17,7 @@ jobs:
       - run: bun run format:check
       - run: bun run tokens:check
       - run: bun run actions:check
+      - run: bun test lib/article
       - run: bun run build
 
   # Builds the images once, runs deploy/smoke.sh against them and pushes

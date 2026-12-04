@@ -7,6 +7,7 @@ import {
   listAnnotations,
   resolveAnnotation,
 } from "@/lib/actions/annotations"
+import { getArticle, importArxiv, readArticle } from "@/lib/actions/articles"
 import { askClaude, explainText, summarizeNotes } from "@/lib/actions/claude"
 import type { Action } from "@/lib/actions/define"
 import {
@@ -48,12 +49,15 @@ export const actions: Action[] = [
   getDocument,
   getDocumentPdf,
   uploadDocument,
+  importArxiv,
   renameDocument,
   deleteDocument,
   listShares,
   listDocumentPeople,
   shareDocument,
   unshareDocument,
+  getArticle,
+  readArticle,
   listAnnotations,
   addAnnotation,
   deleteAnnotation,

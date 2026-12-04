@@ -10,6 +10,7 @@ import {
   editComment,
   resolveAnnotation,
 } from "@/lib/actions/annotations"
+import { importArxiv, readArticle } from "@/lib/actions/articles"
 import { askClaude, explainText, summarizeNotes } from "@/lib/actions/claude"
 import { type Action, errorMessage, runAction } from "@/lib/actions/define"
 import {
@@ -88,3 +89,5 @@ export const checkNextcloud = async (input: unknown) =>
   call(checkNextcloudVersion, input)
 export const syncNextcloud = async (input: unknown) =>
   call(syncNextcloudVersion, input)
+export const fromArxiv = async (input: unknown) => call(importArxiv, input)
+export const readAsArticle = async (input: unknown) => call(readArticle, input)
