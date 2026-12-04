@@ -20,6 +20,7 @@ import {
   uncomment,
   unmark,
 } from "@/app/actions"
+import { ViewSwitch } from "@/components/article/view-switch"
 import { HistoryContext, type Step } from "@/components/reader/history"
 import { NoteSummary } from "@/components/reader/note-summary"
 import { contextOf, cutPage } from "@/components/reader/page-cut"
@@ -162,11 +163,14 @@ export function Reader({
   canComment,
   canManage,
   canAsk,
+  canRead,
   people,
   actions,
 }: {
   documentId: string
   version: number
+  /** The PDF can also be read as an article. */
+  canRead: boolean
   marks: Mark[]
   canComment: boolean
   canManage: boolean
@@ -726,6 +730,13 @@ export function Reader({
           {/* On a phone the bar tightens to fit 375px; narrower than that it
             scrolls sideways instead of leaving the screen. */}
           <Toolbar aria-label="工具" className="max-w-full overflow-x-auto">
+            {canRead && (
+              <ViewSwitch
+                documentId={documentId}
+                version={version}
+                current="pdf"
+              />
+            )}
             {tools.map((tool) => {
               const disabled = tool.mode !== "read" && !canComment
               return (

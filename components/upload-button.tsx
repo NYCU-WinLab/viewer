@@ -4,10 +4,12 @@ import { useRouter } from "next/navigation"
 import * as React from "react"
 import { toast } from "sonner"
 
+import { fromArxiv } from "@/app/actions"
 import { cornerLinkClassName } from "@/components/app-shell"
 import { FileUpload } from "@/components/file-upload"
 import { NextcloudPicker } from "@/components/nextcloud-picker"
 import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
 import {
   Dialog,
   DialogContent,
@@ -44,13 +46,14 @@ export function UploadForm({
   onDone,
 }: {
   documentId?: string
-  onDone: (result: { id: string; version: number }) => void
+  onDone: (result: { id: string; version: number; article?: true }) => void
 }) {
   return (
     <Tabs defaultValue="computer" className="flex flex-col gap-6">
       <TabsList>
         <TabsTrigger value="computer">這台電腦</TabsTrigger>
         <TabsTrigger value="nextcloud">Nextcloud</TabsTrigger>
+        {!documentId && <TabsTrigger value="arxiv">arXiv</TabsTrigger>}
       </TabsList>
       <TabsContent value="computer">
         <ComputerUpload documentId={documentId} onDone={onDone} />
@@ -58,6 +61,11 @@ export function UploadForm({
       <TabsContent value="nextcloud">
         <NextcloudPicker documentId={documentId} onDone={onDone} />
       </TabsContent>
+      {!documentId && (
+        <TabsContent value="arxiv">
+          <ArxivImport onDone={onDone} />
+        </TabsContent>
+      )}
     </Tabs>
   )
 }
@@ -104,6 +112,43 @@ function ComputerUpload({
   )
 }
 
+/** A paper from arXiv, by its id or link. */
+function ArxivImport({
+  onDone,
+}: {
+  onDone: (result: { id: string; version: number; article?: true }) => void
+}) {
+  const [value, setValue] = React.useState("")
+  const [busy, setBusy] = React.useState(false)
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault()
+    if (!value.trim()) return
+    setBusy(true)
+    const result = await fromArxiv({ arxiv: value })
+    setBusy(false)
+    if (!result.data) return void toast.error(result.error ?? "匯入失敗")
+    // A paper is there to be read: open it as an article.
+    onDone({ ...result.data, article: true })
+  }
+  return (
+    <form onSubmit={submit} className="flex flex-col gap-6">
+      <Input
+        aria-label="arXiv 編號或網址"
+        placeholder="2310.06825"
+        value={value}
+        onChange={(event) => setValue(event.target.value)}
+        disabled={busy}
+        autoFocus
+      />
+      <DialogFooter>
+        <Button type="submit" disabled={busy || !value.trim()}>
+          {busy ? "下載中…" : "匯入"}
+        </Button>
+      </DialogFooter>
+    </form>
+  )
+}
+
 // Upload: a new document, opened once it is stored. A link in the top
 // right corner by default; a button in a page header with variant="button".
 export function UploadButton({
@@ -135,9 +180,9 @@ export function UploadButton({
             <DialogTitle>上傳文件</DialogTitle>
           </DialogHeader>
           <UploadForm
-            onDone={({ id }) => {
+            onDone={({ id, article }) => {
               setOpen(false)
-              router.push(`/d/${id}`)
+              router.push(article ? `/d/${id}?view=article` : `/d/${id}`)
             }}
           />
         </DialogContent>

@@ -10,6 +10,7 @@ import {
   uuid,
 } from "drizzle-orm/pg-core"
 
+import type { ArticleStatus, Block } from "@/lib/article/types"
 import { user } from "@/lib/db/auth-schema"
 
 // A document is what members open and comment on; its file changes over
@@ -210,6 +211,33 @@ export const nextcloudTokens = pgTable("nextcloud_tokens", {
   accessToken: text().notNull(),
   refreshToken: text().notNull(),
   expiresAt: timestamp({ withTimezone: true }).notNull(),
+  createdAt: timestamp({ withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp({ withTimezone: true }).defaultNow().notNull(),
+})
+
+// A version's PDF read as an article: the OCR service (llm.winlab.tw)
+// turns its pages into markdown, which becomes blocks. Made once, the
+// first time someone opens the article; the blocks never change after,
+// so anything pointing at a block id keeps its place.
+export const articles = pgTable("articles", {
+  versionId: uuid()
+    .primaryKey()
+    .references(() => documentVersions.id, { onDelete: "cascade" }),
+  status: text().$type<ArticleStatus>().notNull(),
+  /** The OCR job until its result is stored, so a restarted server waits
+   * for the same job instead of sending the paper again. */
+  ocrJob: text(),
+  /** The run that holds this article while it reads: only it writes, and
+   * it touches updatedAt as it goes. Another run takes over only after
+   * updatedAt has gone quiet. */
+  worker: uuid(),
+  /** Pages read so far and in all, while it runs. */
+  pagesDone: integer().notNull().default(0),
+  pages: integer().notNull().default(0),
+  blocks: jsonb().$type<Block[]>(),
+  /** Why it failed, in Chinese, for the reader. */
+  error: text(),
+  startedBy: uuid().references(() => user.id, { onDelete: "set null" }),
   createdAt: timestamp({ withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp({ withTimezone: true }).defaultNow().notNull(),
 })

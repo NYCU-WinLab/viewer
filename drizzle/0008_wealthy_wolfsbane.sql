@@ -1,0 +1,1 @@
+ALTER TABLE "articles" ADD COLUMN "worker" uuid;
