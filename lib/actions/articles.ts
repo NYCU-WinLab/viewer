@@ -1,4 +1,4 @@
-import { and, eq, inArray, lt } from "drizzle-orm"
+import { and, eq, lt } from "drizzle-orm"
 import { z } from "zod"
 
 import { requireAccess } from "@/lib/actions/access"
@@ -17,12 +17,10 @@ import { getDocumentFile, putDocumentFiles } from "@/lib/nextcloud"
 import {
   MAX_OCR_BYTES,
   MAX_OCR_PAGES,
-  OcrRefused,
   ocrForget,
   ocrReady,
   ocrResult,
   ocrStatus,
-  recentOcrJobs,
   submitOcr,
 } from "@/lib/ocr"
 import { pdfPages } from "@/lib/pdf"
@@ -188,12 +186,6 @@ class JobGone extends Error {}
 const wait = (seconds: number) =>
   new Promise((resolve) => setTimeout(resolve, seconds * 1000))
 
-const now = () => Math.floor(Date.now() / 1000)
-
-/** Seconds after sending in which the service may still make the job: the
- * send's own timeout, and some slack. */
-const SEND_WINDOW = 90
-
 /** Reads a version into an article in the background: sends the PDF to
  * the OCR (or picks up the job already sent), waits for it, and stores the
  * blocks and figure images. It writes only while it holds the article, so
@@ -238,7 +230,7 @@ function build(run: {
         // The service may be busy or restarting: back off, keep the job.
         if (++errors > 8) throw error
         await save({}, false)
-        await wait(Math.min(10 * 2 ** errors, 120))
+        await wait(Math.min(10 * 2 ** errors, 60))
         continue
       }
       if (status === null) throw new JobGone("OCR 工作不見了，請再試一次")
@@ -288,24 +280,20 @@ function build(run: {
   })
 }
 
-/** The OCR job to wait for: the one on record, the one a lost send made,
- * or (only when the run may) a new one. */
+/** The OCR job to wait for: the one on record, or (only when the run may)
+ * a new one.
+ *
+ * A send whose answer is lost (a timeout, a dropped connection, a server
+ * that stopped mid-send) may still have made a job. The service takes no
+ * id of ours to find it by, and guessing by time and page count could hand
+ * one document another's text, so such a job is left behind: the next try
+ * sends the paper again. */
 async function jobOf(
   record: string | null,
   run: { id: string; version: number; versionId: string; mayResend: boolean },
   save: (values: Partial<typeof articles.$inferInsert>) => Promise<void>
 ): Promise<string> {
-  const sending = record?.match(/^sending:(\d+):(\d+)$/)
-  if (record && !sending) return record
-  if (sending) {
-    const found = await findSent(Number(sending[1]), Number(sending[2]), save)
-    if (found) {
-      await save({ ocrJob: found })
-      return found
-    }
-    // The service made no job: the paper never arrived.
-    await save({ ocrJob: null })
-  }
+  if (record) return record
   if (!run.mayResend) throw new Error("轉換中斷了，請再試一次")
   const file = await getDocumentFile(run.id, pdfFile(run.version))
   if (!file) throw new Error("找不到 PDF 檔")
@@ -314,58 +302,8 @@ async function jobOf(
     throw new Error("PDF 超過 10 MB，無法轉成文章")
   const pages = await pdfPages(pdf)
   if (pages > MAX_OCR_PAGES) throw new Error("PDF 超過 100 頁，無法轉成文章")
-  const sentAt = now()
-  // Written before sending: a server that stops mid-send leaves this
-  // mark, and the next run looks for the job instead of sending again.
-  await save({ ocrJob: `sending:${sentAt}:${pages}`, pages })
-  try {
-    const sent = await submitOcr(pdf)
-    await save({ ocrJob: sent.id, pages: sent.pages })
-    return sent.id
-  } catch (error) {
-    if (error instanceof OcrRefused) {
-      await save({ ocrJob: null })
-      throw error
-    }
-    // The answer was lost: the job may exist all the same.
-    const found = await findSent(sentAt, pages, save)
-    if (!found) {
-      await save({ ocrJob: null })
-      throw error
-    }
-    await save({ ocrJob: found })
-    return found
-  }
-}
-
-/** The job a send at `sentAt` made, from the service's list of our jobs:
- * the one made in the send's window, with the paper's page count, that no
- * other article holds. Waits out the window first, so a send still in
- * flight is seen. Null when there is none; throws when it cannot tell. */
-async function findSent(
-  sentAt: number,
-  pages: number,
-  save: (values: Partial<typeof articles.$inferInsert>) => Promise<void>
-) {
-  while (now() < sentAt + SEND_WINDOW) {
-    await save({})
-    await wait(Math.min(30, sentAt + SEND_WINDOW - now() + 1))
-  }
-  const jobs = (await recentOcrJobs(sentAt - 2)).filter(
-    (job) => job.createdAt <= sentAt + SEND_WINDOW && job.pages === pages
-  )
-  if (!jobs.length) return null
-  const taken = await db
-    .select({ ocrJob: articles.ocrJob })
-    .from(articles)
-    .where(
-      inArray(
-        articles.ocrJob,
-        jobs.map((job) => job.id)
-      )
-    )
-  const free = jobs.filter((job) => !taken.some((row) => row.ocrJob === job.id))
-  if (!free.length) return null
-  if (free.length > 1) throw new JobGone("找不到送出的 OCR 工作，請再試一次")
-  return free[0].id
+  await save({ pages })
+  const sent = await submitOcr(pdf)
+  await save({ ocrJob: sent.id, pages: sent.pages })
+  return sent.id
 }

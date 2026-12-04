@@ -172,4 +172,5 @@ test("a sentence that starts with Figures 1-3 is not a caption", () => {
   expect(captionKey("Figures 1-3 show the latency.")).toBeNull()
   expect(captionKey("Fig. 1.5 illustrates the setup.")).toBeNull()
   expect(captionKey("Fig. 1. Setup.")).toBe("fig:1")
+  expect(captionKey("Fig. 2:Setup.")).toBe("fig:2")
 })

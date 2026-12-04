@@ -33,7 +33,7 @@ export function numberOf(text: string) {
 }
 
 const caption =
-  /^(?:\*\*)?(fig(?:ure)?s?\.?|table)\s*([IVXLC]+|\d+)\s*(?:\*\*)?\s*[:.|\u2014-](?:\s|\*|$)/i
+  /^(?:\*\*)?(fig(?:ure)?s?\.?|table)\s*([IVXLC]+|\d+)\s*(?:\*\*)?\s*(?:[:|]|[.\u2014-](?:\s|\*|$))/i
 
 /** "fig:2" for a caption that starts "Fig. 2:", "tab:4" for "TABLE IV.". */
 export function captionKey(text: string) {

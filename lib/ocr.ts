@@ -42,10 +42,8 @@ async function call(path: string, init: RequestInit = {}) {
 type JobBody = {
   id: string
   status: OcrJob["status"]
-  model?: string
   pages: number
   pages_done: number
-  created_at?: number
   retry_after?: number
   error?: string | null
   result?: { pages: OcrPage[] }
@@ -64,22 +62,17 @@ function job(body: JobBody, retryAfter?: string | null): OcrJob {
   }
 }
 
-/** The service answered and refused: no job was made. */
-export class OcrRefused extends Error {}
-
 async function failure(response: Response): Promise<never> {
   const body = (await response.json().catch(() => null)) as {
     error?: { message?: string }
   } | null
-  throw new OcrRefused(
+  throw new Error(
     `OCR ${response.status}: ${body?.error?.message ?? response.statusText}`
   )
 }
 
 /** Sends a PDF. Once this returns, the job exists: never send the same
- * paper again, wait for this job. OcrRefused means no job was made; any
- * other error leaves it unknown, so look for it with recentOcrJobs before
- * sending again. */
+ * paper again, wait for this job. */
 export async function submitOcr(pdf: Uint8Array): Promise<OcrJob> {
   const document = `data:application/pdf;base64,${Buffer.from(pdf).toString("base64")}`
   const response = await call("/v1/ocr/jobs", {
@@ -90,9 +83,6 @@ export async function submitOcr(pdf: Uint8Array): Promise<OcrJob> {
       document: { type: "document_url", document_url: document },
     }),
   })
-  // A 5xx may come from a proxy after the job was made: unknown, not refused.
-  if (response.status >= 500)
-    throw new Error(`OCR ${response.status} while sending`)
   if (!response.ok) await failure(response)
   return job(
     (await response.json()) as JobBody,
@@ -109,21 +99,6 @@ export async function ocrStatus(id: string): Promise<OcrJob | null> {
     (await response.json()) as JobBody,
     response.headers.get("retry-after")
   )
-}
-
-/** Our jobs made at or after a time (unix seconds), newest first. */
-export async function recentOcrJobs(since: number) {
-  const found: { id: string; pages: number; createdAt: number }[] = []
-  const response = await call("/v1/ocr/jobs?limit=100")
-  if (!response.ok) await failure(response)
-  const body = (await response.json()) as { data: JobBody[] }
-  for (const item of body.data) {
-    const createdAt = item.created_at ?? 0
-    if (createdAt < since) break
-    if (item.model && item.model !== model()) continue
-    found.push({ id: item.id, pages: item.pages, createdAt })
-  }
-  return found
 }
 
 /** A finished job's pages; null when the service no longer has them. The
