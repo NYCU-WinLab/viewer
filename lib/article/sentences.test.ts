@@ -47,6 +47,24 @@ describe("sentencesOf", () => {
     ).toEqual(["We label the sample H<sub>2. Control</sub>.", "It is stable."])
   })
 
+  test("keeps a numbered theorem with its sentence", () => {
+    expect(cut("By Thm. 2, the estimator is unbiased. We rerun it.")).toEqual([
+      "By Thm. 2, the estimator is unbiased.",
+      "We rerun it.",
+    ])
+  })
+
+  test("a tag in a link's text stays literal", () => {
+    expect(
+      cut(
+        "See the [<sup> documentation](https://example.test/tags). It lists them."
+      )
+    ).toEqual([
+      "See the [<sup> documentation](https://example.test/tags).",
+      "It lists them.",
+    ])
+  })
+
   test("a sentence may open with a number", () => {
     expect(cut("It reaches 95% accuracy. 50 trials were run.")).toEqual([
       "It reaches 95% accuracy.",

@@ -8,24 +8,35 @@ import type { Block } from "./types"
 /** Words that end in a period without ending the sentence. */
 const ABBREVIATIONS = new Set([
   "al",
+  "alg",
+  "app",
+  "appx",
   "approx",
   "cf",
   "ch",
+  "chap",
+  "cor",
+  "def",
   "e.g",
   "eq",
+  "eqn",
   "eqs",
+  "ex",
   "fig",
   "figs",
   "i.e",
   "no",
   "nos",
   "pp",
+  "prop",
   "ref",
   "refs",
   "resp",
   "sec",
   "secs",
+  "sect",
   "tab",
+  "thm",
   "vol",
   "vs",
 ])
@@ -56,7 +67,8 @@ export function sentencesOf(text: string): string[] {
       i++
       continue
     }
-    const open = /^<(\/?)(sup|sub)>/i.exec(text.slice(i, i + 6))
+    // A tag inside a link's text stays literal, as Inline shows it.
+    const open = depth ? null : /^<(\/?)(sup|sub)>/i.exec(text.slice(i, i + 6))
     if (open) {
       tag = !open[1]
       i += open[0].length - 1

@@ -262,16 +262,19 @@ export function ArticleNotes({
             : null
         const caret = target && caretAt(event.clientX, event.clientY)
         if (!target || !caret || !target.contains(caret[0])) return
-        // Within the clicked sentence: its end is not the next one's start.
+        // Only marks on the clicked sentence: its end is not the next
+        // one's start.
         const base = baseOf(target)
         const length = target.textContent?.length ?? 0
-        const at = base + Math.min(offsetOf(target, ...caret), length - 1)
+        const at = base + offsetOf(target, ...caret)
         const [block, lang] = target.getAttribute("data-text")!.split(":")
         const hit = marks
           .filter(({ geometry: { text } }) => {
             return (
               text.block === block &&
               text.lang === lang &&
+              text.start < base + length &&
+              text.end > base &&
               text.start <= at &&
               at < text.end
             )
