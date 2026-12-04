@@ -182,6 +182,15 @@ test("a page with a huge run of table rows parses fast", () => {
   expect(performance.now() - started).toBeLessThan(1000)
 })
 
+test("a page with a huge run of image or tag openers parses fast", () => {
+  for (const run of ["![", "<p", "![](", "![](data:image/png;base64,"]) {
+    const markdown = run.repeat(200_000 / run.length)
+    const started = performance.now()
+    parseArticle([{ index: 0, markdown }], "v1-fig")
+    expect(performance.now() - started).toBeLessThan(1000)
+  }
+})
+
 test("a short sentence before a figure stays body text", () => {
   const { blocks } = parseArticle(
     [

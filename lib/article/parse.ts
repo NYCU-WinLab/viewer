@@ -153,12 +153,17 @@ function chunks(markdown: string, page: number): Raw[] {
 const MAX_CHUNK = 50_000
 
 function classify(text: string, page: number): Raw[] {
+  // These run on the whole chunk, since a figure's data URL is longer than
+  // MAX_CHUNK. Each class stops at the character that starts the next match
+  // ("[", "(", "<"), so a long run of "![" or "<p" stays linear.
   const images = [
-    ...text.matchAll(/!\[[^\]]*\]\((data:image\/[a-z]+;base64,[^)\s]+)\)/g),
+    ...text.matchAll(
+      /!\[[^\[\]\n]*\]\((data:image\/[a-z]+;base64,[^()\s]+)\)/g
+    ),
   ].map((m) => m[1])
   const rest = text
-    .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
-    .replace(/<\/?(?:div|p|br)[^>]*>/g, "")
+    .replace(/!\[[^\[\]\n]*\]\([^()\n]*\)/g, "")
+    .replace(/<\/?(?:div|p|br)\b[^<>]*>/g, "")
     .trim()
   if (images.length) {
     const out: Raw[] = [{ kind: "image", page, data: images }]
