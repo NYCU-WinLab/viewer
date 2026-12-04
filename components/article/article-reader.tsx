@@ -157,9 +157,7 @@ function Status({
     )
   if (!article && !canStart)
     return (
-      <p className="py-24 text-center text-muted-foreground">
-        還沒有人把這份文件轉成文章
-      </p>
+      <p className="py-24 text-center text-muted-foreground">尚未轉為文章</p>
     )
   const progress =
     article && article.pages > 0
