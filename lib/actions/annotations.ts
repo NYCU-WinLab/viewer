@@ -24,6 +24,18 @@ const point = z.tuple([fraction, fraction])
 const geometry = z.union([
   z.object({ rects: z.array(rect).min(1).max(200) }),
   z.object({ points: z.array(point).min(2).max(2000) }),
+  // Words of one block of the article view, as character offsets into its
+  // English text or its Chinese translation.
+  z.object({
+    text: z
+      .object({
+        block: z.string().regex(/^b\d{1,6}$/, "段落 id 格式不對"),
+        lang: z.enum(["en", "zh"]),
+        start: z.number().int().min(0).max(100_000),
+        end: z.number().int().min(1).max(100_000),
+      })
+      .refine((text) => text.end > text.start, "標記的範圍是空的"),
+  }),
 ])
 
 const quote = z.object({
@@ -56,7 +68,7 @@ export const listAnnotations = defineAction({
   name: "list_annotations",
   title: "標記與留言",
   description:
-    "Every mark on one version of a document, in page order: id, tool (highlight, box, pen), page, geometry in page fractions, the quoted text if any, author, whether and by whom it was resolved, and its sticky note thread (each comment with author, body, times, and earlier wordings when edited).",
+    "Every mark on one version of a document, in page order: id, tool (highlight, box, pen), page, geometry (page fractions; text offsets for a mark made in the article view), the quoted text if any, author, whether and by whom it was resolved, and its sticky note thread (each comment with author, body, times, and earlier wordings when edited).",
   kind: "query",
   guests: true,
   input: z.object({ id: uuid, version: z.number().int().positive() }),
@@ -150,7 +162,7 @@ export const addAnnotation = defineAction({
   name: "add_annotation",
   title: "新增標記",
   description:
-    "Marks one page of a document version: highlight (rects over text, with its quote), box (one rect) or pen (a stroke of points). Coordinates are page fractions from the top left. An optional first comment starts its sticky note. Needs comment access.",
+    "Marks one page of a document version: highlight (rects over text, with its quote), box (one rect) or pen (a stroke of points). Coordinates are page fractions from the top left. In the article view a highlight is instead text: {block, lang (en or zh), start, end}, character offsets into one block of get_article (its English text or its Chinese translation), with page the block's page. An optional first comment starts its sticky note. Needs comment access.",
   kind: "mutation",
   guests: true,
   input: z.object({
@@ -166,6 +178,8 @@ export const addAnnotation = defineAction({
     await requireAccess(actor, input.id, "comment")
     if ("points" in input.geometry !== (input.tool === "pen"))
       throw new Error("pen 用 points，其他工具用 rects")
+    if ("text" in input.geometry && input.tool !== "highlight")
+      throw new Error("文章裡只能用螢光筆")
     const [version] = await db
       .select({ id: documentVersions.id })
       .from(documentVersions)

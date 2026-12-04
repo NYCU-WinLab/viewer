@@ -31,7 +31,7 @@ import {
   SelectionActions,
 } from "@/components/reader/selection-actions"
 import { StickyNote, formatWhen } from "@/components/reader/sticky-note"
-import type { Draft, Mark, Mode } from "@/components/reader/types"
+import type { AnyMark, Draft, Mark, Mode } from "@/components/reader/types"
 import { Button } from "@/components/ui/button"
 import { Toolbar } from "@/components/ui/toolbar"
 import {
@@ -795,12 +795,12 @@ const toolNames = { highlight: "螢光筆", box: "框選", pen: "原子筆" } as
 
 // Every mark with a sticky note, open ones first: who, where, the words of
 // its first note. Picking one scrolls to it and opens its sticky note.
-function MarkList({
+export function MarkList<M extends AnyMark>({
   marks,
   onPick,
 }: {
-  marks: Mark[]
-  onPick: (mark: Mark) => void
+  marks: M[]
+  onPick: (mark: M) => void
 }) {
   if (marks.length === 0)
     return <p className="p-3 text-muted-foreground">還沒有便利貼</p>

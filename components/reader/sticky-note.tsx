@@ -19,7 +19,7 @@ import {
   mentionables,
   useMentions,
 } from "@/components/reader/mentions"
-import type { Comment, Mark } from "@/components/reader/types"
+import type { Comment, AnyMark } from "@/components/reader/types"
 import {
   ContextMenu,
   ContextMenuContent,
@@ -82,7 +82,7 @@ export function StickyNote({
   ask,
   people = [],
 }: {
-  mark: Mark
+  mark: AnyMark
   anchor: Element
   canComment: boolean
   /** Edit access: may delete anyone's mark. */
@@ -296,7 +296,7 @@ export function MarkActions({
   onDeleted,
   onChanged,
 }: {
-  mark: Mark
+  mark: AnyMark
   canComment: boolean
   canManage: boolean
   onDeleted?: () => void

@@ -4,7 +4,7 @@ import { SparklesIcon } from "lucide-react"
 import * as React from "react"
 
 import { summarizeNotesOf } from "@/app/actions"
-import type { Mark } from "@/components/reader/types"
+import type { AnyMark } from "@/components/reader/types"
 import { Button } from "@/components/ui/button"
 
 type Result =
@@ -18,7 +18,7 @@ type Result =
 // say and lists the questions still open; picking one goes to its mark.
 // The summary is of the notes as they were; once they change, the button
 // offers a new one.
-export function NoteSummary({
+export function NoteSummary<M extends AnyMark>({
   documentId,
   version,
   marks,
@@ -26,8 +26,8 @@ export function NoteSummary({
 }: {
   documentId: string
   version: number
-  marks: Mark[]
-  onPick: (mark: Mark) => void
+  marks: M[]
+  onPick: (mark: M) => void
 }) {
   const notes = marks
     .flatMap((mark) => mark.comments.map((note) => note.id))

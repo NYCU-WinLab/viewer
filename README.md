@@ -28,7 +28,7 @@ WinLab members upload a paper draft, a report or a deck, share it with the peopl
 - **Lists your documents**: your own and the ones shared with you, with how many marks are still open.
 - **Reads PDF, Word and PowerPoint**: docx and pptx turn into PDF at upload, with stand-in fonts at the same widths (Calibri, Times New Roman, Arial, DFKai-SB).
 - **Imports from arXiv**: type a paper's id or link instead of uploading a file.
-- **Reads a paper as an article**: the lab's OCR turns the PDF into one column of text with an outline of its sections; each figure and table shows below every paragraph that mentions it, and citations and mentions open a card on hover.
+- **Reads a paper as an article**: the lab's OCR turns the PDF into one column of text with an outline of its sections; each figure and table shows below every paragraph that mentions it, and citations and mentions open a card on hover. Words of the article, in English or in Chinese, take a highlight with a sticky note, like a PDF page.
 - **Marks with 3 tools**: a highlighter on text, a box over any area (a figure, a table, a slide object) and a pen.
 - **Translates what you select**: a small button where the selection ends asks Claude, with the paragraph as context. A word comes with its part of speech, pronunciation and examples, a phrase with its use, a sentence with a note on its paragraph.
 - **Keeps a sticky note on every mark**: comments with author and time, edit history, and a button that marks it resolved.
