@@ -36,6 +36,7 @@ import type {
   Glossary,
   TranslationStatus,
 } from "@/lib/article/types"
+import { piecesOf, sentencesOf } from "@/lib/article/sentences"
 import { cn } from "@/lib/utils"
 
 export type Article = {
@@ -44,7 +45,8 @@ export type Article = {
   pages: number
   error: string | null
   blocks: Block[]
-  /** Chinese by block id; filled section by section. */
+  /** Chinese by piece id (a sentence "b12.0", or a heading or caption
+   * "b3"); filled section by section. */
   translations: Record<string, string>
   glossary: Glossary
   translationStatus: TranslationStatus | null
@@ -295,26 +297,22 @@ function Translation({
   starting: boolean
   onRetry: () => void
 }) {
-  const wanted = article.blocks.filter(
-    (b) =>
-      b.kind === "heading" ||
-      b.kind === "paragraph" ||
-      (b.kind === "figure" && b.caption)
-  ).length
-  const done = Object.keys(article.translations).length
+  const pieces = article.blocks.flatMap(piecesOf)
+  const wanted = pieces.length
+  const done = pieces.filter((piece) => article.translations[piece.id]).length
   if (article.translationStatus === "translating")
     return (
       <p
         role="status"
         className="mb-6 animate-pulse text-center text-muted-foreground"
       >
-        翻譯中，{Math.min(done, wanted)} / {wanted} 段
+        翻譯中，{done} / {wanted} 句
       </p>
     )
   if (article.translationStatus === "failed")
     return (
       <div className="mb-6 flex items-center justify-center gap-3">
-        <p className="text-destructive">有些段落沒翻譯成功</p>
+        <p className="text-destructive">有些句子沒翻譯成功</p>
         {canStart && (
           <Button variant="outline" onClick={onRetry} disabled={starting}>
             再試一次
@@ -427,18 +425,38 @@ function Body({
       />
     ),
   }
-  /** The Chinese under a block, once it is there. */
-  const zh = (block: Block) =>
-    translations[block.id] ? (
-      <MarkedText
-        block={block.id}
-        page={block.page}
-        lang="zh"
-        className="text-muted-foreground"
-      >
-        <Inline text={translations[block.id]} lookup={lookup} />
-      </MarkedText>
-    ) : null
+  /** A paragraph or a note, one English sentence at a time with its
+   * Chinese right below; the English turns light once the Chinese is
+   * there, so the Chinese reads first. */
+  const sentences = (block: Block & { text: string }, muted?: boolean) => (
+    <div className="flex flex-col gap-3">
+      {sentencesOf(block.text).map((en, i) => {
+        const zh = translations[`${block.id}.${i}`]
+        return (
+          <div key={i} className="flex flex-col gap-1">
+            <MarkedText
+              block={block.id}
+              page={block.page}
+              lang="en"
+              className={cn((zh || muted) && "text-muted-foreground")}
+            >
+              <Inline text={en} lookup={lookup} />
+            </MarkedText>
+            {zh && (
+              <MarkedText
+                block={block.id}
+                page={block.page}
+                lang="zh"
+                className={cn(muted && "text-muted-foreground")}
+              >
+                <Inline text={zh} lookup={lookup} />
+              </MarkedText>
+            )}
+          </div>
+        )
+      })}
+    </div>
+  )
 
   return (
     <article className="flex flex-col gap-6 leading-relaxed">
@@ -455,12 +473,16 @@ function Body({
                   block.level <= 1 ? "pt-6 text-title" : "pt-2"
                 )}
               >
-                <Inline text={block.text} />
+                <span
+                  className={cn(
+                    "block",
+                    translations[block.id] && "text-muted-foreground"
+                  )}
+                >
+                  <Inline text={block.text} />
+                </span>
                 {translations[block.id] && (
-                  <span
-                    lang="zh-Hant"
-                    className="block font-normal text-muted-foreground"
-                  >
+                  <span lang="zh-Hant" className="block">
                     <Inline text={translations[block.id]} />
                   </span>
                 )}
@@ -474,12 +496,7 @@ function Body({
                 id={block.id}
                 className="flex flex-col gap-6"
               >
-                <div className="flex flex-col gap-2">
-                  <MarkedText block={block.id} page={block.page} lang="en">
-                    <Inline text={block.text} lookup={lookup} />
-                  </MarkedText>
-                  {zh(block)}
-                </div>
+                {sentences(block)}
                 {/* Each figure it mentions, right below it. */}
                 {block.mentions.map((key) => {
                   const figure = figures.get(key)
@@ -513,19 +530,7 @@ function Body({
           case "equation":
             return <Tex key={block.id} tex={block.tex} display />
           case "note":
-            return (
-              <div key={block.id} className="flex flex-col gap-1">
-                <MarkedText
-                  block={block.id}
-                  page={block.page}
-                  lang="en"
-                  className="text-muted-foreground"
-                >
-                  <Inline text={block.text} />
-                </MarkedText>
-                {zh(block)}
-              </div>
-            )
+            return <div key={block.id}>{sentences(block, true)}</div>
           case "reference":
             return (
               <p
@@ -590,12 +595,9 @@ function FigureView({
       )}
       {figure.caption && (
         <figcaption
-          className={cn(
-            "flex flex-col gap-1 text-muted-foreground",
-            compact && "line-clamp-4"
-          )}
+          className={cn("flex flex-col gap-1", compact && "line-clamp-4")}
         >
-          <span lang="en">
+          <span lang="en" className="text-muted-foreground">
             <Inline text={figure.caption} />
           </span>
           {zh && (

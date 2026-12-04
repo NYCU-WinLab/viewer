@@ -11,6 +11,7 @@ import {
 } from "@/lib/actions/documents"
 import { claudeReady, pickGlossary, translateSection } from "@/lib/anthropic"
 import { parseArticle } from "@/lib/article/parse"
+import { piecesOf } from "@/lib/article/sentences"
 import type { Block } from "@/lib/article/types"
 import { arxivId, fetchArxiv } from "@/lib/arxiv"
 import { db } from "@/lib/db"
@@ -385,21 +386,9 @@ async function jobOf(
   return sent.id
 }
 
-/** The words of a block worth translating, or null. */
-function wordsOf(block: Block) {
-  if (
-    block.kind === "heading" ||
-    block.kind === "paragraph" ||
-    block.kind === "note"
-  )
-    return block.text
-  if (block.kind === "figure" && block.caption) return block.caption
-  return null
-}
-
-/** The blocks to translate, in sections of about a page and a half: a
- * section breaks at a top heading or when it grows long. References stay
- * in English. */
+/** The pieces to translate (sentences, headings, captions), in sections
+ * of about a page and a half: a section breaks at a top heading or when it
+ * grows long. References stay in English. */
 function sectionsOf(blocks: Block[]) {
   const sections: { id: string; text: string }[][] = [[]]
   let size = 0
@@ -409,15 +398,16 @@ function sectionsOf(blocks: Block[]) {
       /^(?:[\dIVX.]+\s+)?(references|bibliography)$/i.test(block.text)
     )
       break
-    const text = wordsOf(block)
-    if (!text) continue
+    const pieces = piecesOf(block)
+    if (!pieces.length) continue
     const top = block.kind === "heading" && block.level <= 1
     if ((top || size > 6000) && sections.at(-1)!.length) {
       sections.push([])
       size = 0
     }
-    sections.at(-1)!.push({ id: block.id, text })
-    size += text.length
+    // A paragraph's sentences stay in one section, read together.
+    sections.at(-1)!.push(...pieces)
+    for (const piece of pieces) size += piece.text.length
   }
   return sections.filter((section) => section.length)
 }
@@ -466,7 +456,11 @@ function translate(versionId: string, worker: string) {
     let glossary = row.article.glossary
     if (!glossary) {
       const sample = blocks
-        .map(wordsOf)
+        .map((block) =>
+          piecesOf(block)
+            .map((piece) => piece.text)
+            .join("")
+        )
         .filter(Boolean)
         .join("\n\n")
         .slice(0, 30_000)
