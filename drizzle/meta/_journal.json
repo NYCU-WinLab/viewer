@@ -64,6 +64,13 @@
       "when": 1796379358027,
       "tag": "0008_wealthy_wolfsbane",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796379971714,
+      "tag": "0009_lovely_next_avengers",
+      "breakpoints": true
     }
   ]
 }

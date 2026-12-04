@@ -1,4 +1,4 @@
-import { and, eq, lt } from "drizzle-orm"
+import { and, eq, isNull, lt, or, type SQL, sql } from "drizzle-orm"
 import { z } from "zod"
 
 import { requireAccess } from "@/lib/actions/access"
@@ -9,10 +9,12 @@ import {
   pdfFile,
   storeVersion,
 } from "@/lib/actions/documents"
+import { claudeReady, pickGlossary, translateSection } from "@/lib/anthropic"
 import { parseArticle } from "@/lib/article/parse"
+import type { Block } from "@/lib/article/types"
 import { arxivId, fetchArxiv } from "@/lib/arxiv"
 import { db } from "@/lib/db"
-import { articles, documentVersions } from "@/lib/db/schema"
+import { articles, documents, documentVersions } from "@/lib/db/schema"
 import { getDocumentFile, putDocumentFiles } from "@/lib/nextcloud"
 import {
   MAX_OCR_BYTES,
@@ -55,7 +57,7 @@ export const getArticle = defineAction({
   name: "get_article",
   title: "文章",
   description:
-    "One version of a document read as an article: its text in reading order as blocks (heading with level, paragraph with the figures and tables it mentions, figure or table with caption, equation in LaTeX, footnote, reference with its number), each with the PDF page it came from. Null until someone runs read_article; status reading while the OCR works, with pagesDone of pages.",
+    "One version of a document read as an article: its text in reading order as blocks (heading with level, paragraph with the figures and tables it mentions, figure or table with caption, equation in LaTeX, footnote, reference with its number), each with the PDF page it came from; the Traditional Chinese translation of each block by block id, and a glossary of the paper's terms with the Chinese name each gets (translationStatus translating while Claude works through the sections). Null until someone runs read_article; status reading while the OCR works, with pagesDone of pages.",
   kind: "query",
   guests: true,
   input: target,
@@ -74,12 +76,26 @@ export const getArticle = defineAction({
       const worker = await claim(versionId, "reading")
       if (worker) build({ versionId, worker, mayResend: false, ...input })
     }
+    // So does a translation cut short, or one Claude was not set up for.
+    if (
+      article.status === "ready" &&
+      claudeReady() &&
+      (article.translationStatus === null ||
+        (article.translationStatus === "translating" &&
+          isQuiet(article.updatedAt)))
+    ) {
+      const worker = await claimTranslation(versionId, "quiet")
+      if (worker) translate(versionId, worker)
+    }
     return {
       status: article.status,
       pagesDone: article.pagesDone,
       pages: article.pages,
       error: article.error,
       blocks: article.blocks ?? [],
+      translations: article.translations ?? {},
+      glossary: article.glossary ?? [],
+      translationStatus: article.translationStatus,
     }
   },
 })
@@ -88,7 +104,7 @@ export const readArticle = defineAction({
   name: "read_article",
   title: "轉成文章",
   description:
-    "Starts reading one version's PDF into an article with the lab's OCR service, the first time; later calls do nothing, unless the last try failed. Takes from seconds to minutes (the OCR serves the whole lab in turn); follow it with get_article.",
+    "Starts reading one version's PDF into an article with the lab's OCR service, then translating it with Claude, the first time; later calls do nothing, unless the last try or part of the translation failed. Takes from seconds to minutes (the OCR serves the whole lab in turn); follow it with get_article.",
   kind: "mutation",
   input: target,
   run: async (actor, input) => {
@@ -104,6 +120,11 @@ export const readArticle = defineAction({
       : await create(row.versionId, actor.userId)
     if (worker)
       build({ versionId: row.versionId, worker, mayResend: true, ...input })
+    // A translation that failed part way finishes the rest.
+    else if (row.article?.status === "ready" && claudeReady()) {
+      const translator = await claimTranslation(row.versionId, "failed")
+      if (translator) translate(row.versionId, translator)
+    }
     return { started: Boolean(worker) }
   },
 })
@@ -170,6 +191,34 @@ async function claim(
         from === "reading"
           ? lt(articles.updatedAt, new Date(Date.now() - QUIET_SECONDS * 1000))
           : undefined
+      )
+    )
+    .returning({ versionId: articles.versionId })
+  return row ? worker : null
+}
+
+/** Takes a ready article's translation, atomically: one never started or
+ * whose run went quiet, or one that failed part way. Null when another
+ * run holds it. */
+async function claimTranslation(versionId: string, from: "quiet" | "failed") {
+  const worker = crypto.randomUUID()
+  const quiet = new Date(Date.now() - QUIET_SECONDS * 1000)
+  const [row] = await db
+    .update(articles)
+    .set({ worker, translationStatus: "translating", updatedAt: new Date() })
+    .where(
+      and(
+        eq(articles.versionId, versionId),
+        eq(articles.status, "ready"),
+        from === "failed"
+          ? eq(articles.translationStatus, "failed")
+          : or(
+              isNull(articles.translationStatus),
+              and(
+                eq(articles.translationStatus, "translating"),
+                lt(articles.updatedAt, quiet)
+              )
+            )
       )
     )
     .returning({ versionId: articles.versionId })
@@ -255,16 +304,20 @@ function build(run: {
     // Still ours, and the document still there, right before writing files.
     await save({}, false)
     if (images.length) await putDocumentFiles(run.id, images)
+    // The run keeps the article to translate it, when Claude is set up.
+    const translating = claudeReady()
     await save({
       status: "ready",
       blocks,
       ocrJob: null,
-      worker: null,
+      worker: translating ? worker : null,
+      ...(translating && { translationStatus: "translating" as const }),
       pagesDone: pages.length,
       pages: pages.length,
     })
     // Only now, with the blocks and figures stored, may the service forget.
     await ocrForget(job)
+    if (translating) translate(versionId, worker)
   })().catch(async (error: unknown) => {
     if (error instanceof Lost) return
     console.error("read_article failed", versionId, error)
@@ -306,4 +359,135 @@ async function jobOf(
   const sent = await submitOcr(pdf)
   await save({ ocrJob: sent.id, pages: sent.pages })
   return sent.id
+}
+
+/** The words of a block worth translating, or null. */
+function wordsOf(block: Block) {
+  if (
+    block.kind === "heading" ||
+    block.kind === "paragraph" ||
+    block.kind === "note"
+  )
+    return block.text
+  if (block.kind === "figure" && block.caption) return block.caption
+  return null
+}
+
+/** The blocks to translate, in sections of about a page and a half: a
+ * section breaks at a top heading or when it grows long. References stay
+ * in English. */
+function sectionsOf(blocks: Block[]) {
+  const sections: { id: string; text: string }[][] = [[]]
+  let size = 0
+  for (const block of blocks) {
+    if (
+      block.kind === "heading" &&
+      /^(?:[\dIVX.]+\s+)?(references|bibliography)$/i.test(block.text)
+    )
+      break
+    const text = wordsOf(block)
+    if (!text) continue
+    const top = block.kind === "heading" && block.level <= 1
+    if ((top || size > 6000) && sections.at(-1)!.length) {
+      sections.push([])
+      size = 0
+    }
+    sections.at(-1)!.push({ id: block.id, text })
+    size += text.length
+  }
+  return sections.filter((section) => section.length)
+}
+
+/** Translates an article in the background: a glossary first, so every
+ * section names a term the same way, then the sections, a few at a time,
+ * each written as soon as it is done. A section already done is skipped,
+ * so a restart only finishes the rest. */
+function translate(versionId: string, worker: string) {
+  const mine = and(
+    eq(articles.versionId, versionId),
+    eq(articles.worker, worker)
+  )
+  /** Writes, only while this run holds the article. */
+  const update = async (
+    values: Partial<
+      Omit<typeof articles.$inferInsert, "translations"> & {
+        translations: SQL
+      }
+    >
+  ) => {
+    const [row] = await db
+      .update(articles)
+      .set({ ...values, updatedAt: new Date() })
+      .where(mine)
+      .returning({ versionId: articles.versionId })
+    if (!row) throw new Lost()
+    await announceChange("read_article").catch(() => {})
+  }
+  // A section may take Claude a few minutes: keep the hold fresh meanwhile.
+  const heartbeat = setInterval(() => {
+    db.update(articles)
+      .set({ updatedAt: new Date() })
+      .where(mine)
+      .catch(() => {})
+  }, 60_000)
+  ;(async () => {
+    const [row] = await db
+      .select({ article: articles, title: documents.name })
+      .from(articles)
+      .innerJoin(documentVersions, eq(documentVersions.id, articles.versionId))
+      .innerJoin(documents, eq(documents.id, documentVersions.documentId))
+      .where(eq(articles.versionId, versionId))
+    if (!row?.article.blocks) return
+    const { blocks } = row.article
+    let glossary = row.article.glossary
+    if (!glossary) {
+      const sample = blocks
+        .map(wordsOf)
+        .filter(Boolean)
+        .join("\n\n")
+        .slice(0, 30_000)
+      glossary = await pickGlossary(`Paper: ${row.title}\n\n${sample}`)
+      await update({ glossary })
+    }
+    const done = row.article.translations ?? {}
+    const todo = sectionsOf(blocks)
+      .map((section) => section.filter((item) => !done[item.id]))
+      .filter((section) => section.length)
+    let failed = 0
+    const work = async () => {
+      for (let section = todo.shift(); section; section = todo.shift()) {
+        let patch: Record<string, string> | null = null
+        for (let attempt = 0; attempt < 3 && !patch; attempt++)
+          patch = await translateSection({
+            title: row.title,
+            glossary: glossary!,
+            items: section,
+          }).catch((error: unknown) => {
+            console.error("translate section failed", versionId, error)
+            return null
+          })
+        if (!patch) {
+          failed++
+          continue
+        }
+        // Sections finish in any order: merge, never overwrite.
+        await update({
+          translations: sql`coalesce(${articles.translations}, '{}'::jsonb) || ${JSON.stringify(patch)}::jsonb`,
+        })
+      }
+    }
+    await Promise.all([work(), work(), work()])
+    await update({
+      translationStatus: failed ? "failed" : "ready",
+      worker: null,
+    })
+  })()
+    .catch(async (error: unknown) => {
+      if (error instanceof Lost) return
+      console.error("translate article failed", versionId, error)
+      await update({ translationStatus: "failed", worker: null }).catch(
+        () => {}
+      )
+    })
+    .finally(() => clearInterval(heartbeat))
 }

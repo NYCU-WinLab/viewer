@@ -2,7 +2,7 @@
 
 import "katex/dist/katex.min.css"
 
-import { ListIcon } from "lucide-react"
+import { BookAIcon, ListIcon } from "lucide-react"
 import { useRouter } from "next/navigation"
 import * as React from "react"
 import { toast } from "sonner"
@@ -22,7 +22,12 @@ import {
   ToolbarPanelContent,
   ToolbarPanelTrigger,
 } from "@/components/ui/toolbar"
-import type { ArticleStatus, Block } from "@/lib/article/types"
+import type {
+  ArticleStatus,
+  Block,
+  Glossary,
+  TranslationStatus,
+} from "@/lib/article/types"
 import { cn } from "@/lib/utils"
 
 export type Article = {
@@ -31,6 +36,10 @@ export type Article = {
   pages: number
   error: string | null
   blocks: Block[]
+  /** Chinese by block id; filled section by section. */
+  translations: Record<string, string>
+  glossary: Glossary
+  translationStatus: TranslationStatus | null
 }
 
 type Heading = Extract<Block, { kind: "heading" }>
@@ -89,7 +98,20 @@ export function ArticleReader({
 
       <div className="mx-auto w-full max-w-2xl min-w-0">
         {article?.status === "ready" ? (
-          <Body documentId={documentId} version={version} blocks={blocks} />
+          <>
+            <Translation
+              article={article}
+              canStart={canStart}
+              starting={starting}
+              onRetry={start}
+            />
+            <Body
+              documentId={documentId}
+              version={version}
+              blocks={blocks}
+              translations={article.translations}
+            />
+          </>
         ) : (
           <Status
             article={article}
@@ -123,6 +145,25 @@ export function ArticleReader({
               </ToolbarPanelTrigger>
               <ToolbarPanelContent className="max-h-96 min-w-72">
                 <Outline headings={headings} />
+              </ToolbarPanelContent>
+            </ToolbarPanel>
+          )}
+          {article && article.glossary.length > 0 && (
+            <ToolbarPanel>
+              <ToolbarPanelTrigger
+                render={
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label="術語"
+                    className="rounded-full"
+                  />
+                }
+              >
+                <BookAIcon />
+              </ToolbarPanelTrigger>
+              <ToolbarPanelContent className="max-h-96 min-w-80">
+                <GlossaryList glossary={article.glossary} />
               </ToolbarPanelContent>
             </ToolbarPanel>
           )}
@@ -175,6 +216,70 @@ function Status({
   )
 }
 
+/** How far the translation is, while it runs or when part of it failed. */
+function Translation({
+  article,
+  canStart,
+  starting,
+  onRetry,
+}: {
+  article: Article
+  canStart: boolean
+  starting: boolean
+  onRetry: () => void
+}) {
+  const wanted = article.blocks.filter(
+    (b) =>
+      b.kind === "heading" ||
+      b.kind === "paragraph" ||
+      (b.kind === "figure" && b.caption)
+  ).length
+  const done = Object.keys(article.translations).length
+  if (article.translationStatus === "translating")
+    return (
+      <p
+        role="status"
+        className="mb-6 animate-pulse text-center text-muted-foreground"
+      >
+        翻譯中，{Math.min(done, wanted)} / {wanted} 段
+      </p>
+    )
+  if (article.translationStatus === "failed")
+    return (
+      <div className="mb-6 flex items-center justify-center gap-3">
+        <p className="text-destructive">有些段落沒翻譯成功</p>
+        {canStart && (
+          <Button variant="outline" onClick={onRetry} disabled={starting}>
+            再試一次
+          </Button>
+        )}
+      </div>
+    )
+  return null
+}
+
+/** The paper's terms and the Chinese name each one gets. */
+function GlossaryList({ glossary }: { glossary: Glossary }) {
+  return (
+    <dl className="flex flex-col">
+      {glossary.map((term) => (
+        <div
+          key={term.term}
+          className="flex flex-col gap-1 rounded-control p-3"
+        >
+          <dt className="font-medium">
+            {term.zh}
+            <span className="font-normal text-muted-foreground">
+              ，{term.term}
+            </span>
+          </dt>
+          <dd className="text-muted-foreground">{term.note}</dd>
+        </div>
+      ))}
+    </dl>
+  )
+}
+
 /** Sections, indented by level; the one being read is marked. */
 function Outline({ headings }: { headings: Heading[] }) {
   const [current, setCurrent] = React.useState<string | null>(null)
@@ -224,10 +329,12 @@ function Body({
   documentId,
   version,
   blocks,
+  translations,
 }: {
   documentId: string
   version: number
   blocks: Block[]
+  translations: Record<string, string>
 }) {
   const src = (name: string) =>
     `/files/${documentId}/${version}/figures/${name}`
@@ -244,8 +351,25 @@ function Body({
   const lookup: Lookup = {
     references,
     figures,
-    preview: (figure) => <FigureView figure={figure} src={src} compact />,
+    preview: (figure) => (
+      <FigureView
+        figure={figure}
+        src={src}
+        zh={translations[figure.id]}
+        compact
+      />
+    ),
   }
+  /** The Chinese under a block, once it is there. */
+  const zh = (id: string, className?: string) =>
+    translations[id] ? (
+      <p
+        lang="zh-Hant"
+        className={cn("break-words text-muted-foreground", className)}
+      >
+        <Inline text={translations[id]} lookup={lookup} />
+      </p>
+    ) : null
 
   return (
     <article className="flex flex-col gap-6 leading-relaxed">
@@ -263,6 +387,14 @@ function Body({
                 )}
               >
                 <Inline text={block.text} />
+                {translations[block.id] && (
+                  <span
+                    lang="zh-Hant"
+                    className="block font-normal text-muted-foreground"
+                  >
+                    <Inline text={translations[block.id]} />
+                  </span>
+                )}
               </Tag>
             )
           }
@@ -273,14 +405,22 @@ function Body({
                 id={block.id}
                 className="flex flex-col gap-6"
               >
-                <p className="break-words">
-                  <Inline text={block.text} lookup={lookup} />
-                </p>
+                <div className="flex flex-col gap-2">
+                  <p lang="en" className="break-words">
+                    <Inline text={block.text} lookup={lookup} />
+                  </p>
+                  {zh(block.id)}
+                </div>
                 {/* Each figure it mentions, right below it. */}
                 {block.mentions.map((key) => {
                   const figure = figures.get(key)
                   return figure ? (
-                    <FigureView key={key} figure={figure} src={src} />
+                    <FigureView
+                      key={key}
+                      figure={figure}
+                      src={src}
+                      zh={translations[figure.id]}
+                    />
                   ) : null
                 })}
               </section>
@@ -293,14 +433,24 @@ function Body({
               figures.get(block.key) === block
             )
               return null
-            return <FigureView key={block.id} figure={block} src={src} />
+            return (
+              <FigureView
+                key={block.id}
+                figure={block}
+                src={src}
+                zh={translations[block.id]}
+              />
+            )
           case "equation":
             return <Tex key={block.id} tex={block.tex} display />
           case "note":
             return (
-              <p key={block.id} className="text-muted-foreground">
-                <Inline text={block.text} />
-              </p>
+              <div key={block.id} className="flex flex-col gap-1">
+                <p className="text-muted-foreground">
+                  <Inline text={block.text} />
+                </p>
+                {zh(block.id)}
+              </div>
             )
           case "reference":
             return (
@@ -324,10 +474,13 @@ function Body({
 function FigureView({
   figure,
   src,
+  zh,
   compact,
 }: {
   figure: Figure
   src: (name: string) => string
+  /** The caption in Chinese. */
+  zh?: string
   compact?: boolean
 }) {
   return (
@@ -363,9 +516,19 @@ function FigureView({
       )}
       {figure.caption && (
         <figcaption
-          className={cn("text-muted-foreground", compact && "line-clamp-3")}
+          className={cn(
+            "flex flex-col gap-1 text-muted-foreground",
+            compact && "line-clamp-4"
+          )}
         >
-          <Inline text={figure.caption} />
+          <span lang="en">
+            <Inline text={figure.caption} />
+          </span>
+          {zh && (
+            <span lang="zh-Hant">
+              <Inline text={zh} />
+            </span>
+          )}
         </figcaption>
       )}
     </figure>

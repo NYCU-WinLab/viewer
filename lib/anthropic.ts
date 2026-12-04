@@ -1,6 +1,6 @@
 // The Claude API, asked about what a reader is reading: translate or
 // explain a selection or a figure, reply in a sticky note, sum up the
-// notes. ANTHROPIC_API_KEY comes from the environment (a key of the lab's
+// notes, and translate a whole paper read as an article with a glossary. ANTHROPIC_API_KEY comes from the environment (a key of the lab's
 // Claude Console organization); without it the reader shows none of this.
 // TRANSLATE_MODEL picks another model.
 import Anthropic from "@anthropic-ai/sdk"
@@ -242,4 +242,92 @@ export async function summarize(input: {
       .filter((item) => item.mark >= 1 && item.mark <= input.marks.length)
       .slice(0, 8),
   }
+}
+
+// Translate a whole paper, read as an article
+
+const glossaryShape = z.object({
+  terms: z.array(
+    z.object({ term: z.string(), zh: z.string(), note: z.string() })
+  ),
+})
+
+const glossarist = `${reader} Before the paper is translated, pick its terms: the technical words and names a reader must recognize to follow it (methods, components, metrics, datasets, the paper's own coined names and abbreviations), at most 40, most important first.
+
+For each term give:
+- term: as the paper writes it, in English (an abbreviation as its expansion with the abbreviation in parentheses, e.g. "grouped-query attention (GQA)").
+- zh: the one Chinese name the whole translation will use, in Traditional Chinese as used in Taiwan by researchers in the field; keep the English when Taiwanese researchers do (e.g. Transformer, token, GPU).
+- note: one short sentence in Traditional Chinese on what it means in this paper.`
+
+/** The terms of a paper and the Chinese name each one gets. */
+export async function pickGlossary(text: string) {
+  const data = await askLong(glossaryShape, glossarist, text)
+  return data.terms
+    .filter((t) => t.term.trim() && t.zh.trim())
+    .slice(0, 40)
+    .map((t) => ({ term: t.term.trim(), zh: t.zh.trim(), note: t.note.trim() }))
+}
+
+const sectionShape = z.object({
+  items: z.array(z.object({ id: z.string(), zh: z.string() })),
+})
+
+const sectionTranslator = `${reader} Translate one section of a paper into Traditional Chinese as used in Taiwan, item by item, for a reader who reads the English beside it.
+
+- Return every item, with its id unchanged, translated completely and faithfully: no summary, nothing added, the paper's hedges and numbers kept.
+- Use the glossary's Chinese name for each of its terms. The first time a term appears in this section, write the Chinese name followed by the English in parentheses, e.g. 分組查詢注意力（grouped-query attention, GQA）; after that, the Chinese name alone.
+- Copy exactly, without translating: math between $ signs, citations such as [3] or [6, 3], figure and table references such as Fig. 2, Figure 3(a) or Table II, URLs, code, and **bold** markers around the words they wrap.
+- Write natural academic Chinese, not word-for-word English order. A heading stays short.`
+
+/** Chinese for each item of one section, by id. Throws when an item is
+ * missing, so the caller tries the section again. */
+export async function translateSection(input: {
+  title: string
+  glossary: { term: string; zh: string }[]
+  items: { id: string; text: string }[]
+}) {
+  const glossary = input.glossary.map((t) => `${t.term} = ${t.zh}`).join("\n")
+  const items = input.items
+    .map((item) => `<${item.id}>\n${item.text}`)
+    .join("\n\n")
+  const data = await askLong(
+    sectionShape,
+    sectionTranslator,
+    `Paper: ${input.title}\n\nGlossary:\n${glossary || "(none)"}\n\nItems:\n${items}`
+  )
+  const out = new Map(data.items.map((item) => [item.id, item.zh.trim()]))
+  const missing = input.items.filter((item) => !out.get(item.id))
+  if (missing.length) throw new Error(`missing ${missing.length} items`)
+  return Object.fromEntries(
+    input.items.map((item) => [item.id, out.get(item.id)!])
+  )
+}
+
+/** One long answer of the given shape, at standard speed: a background
+ * job nobody waits on word by word, so it streams and has no cache. */
+async function askLong<Shape extends z.ZodType>(
+  shape: Shape,
+  system: string,
+  text: string
+): Promise<z.infer<Shape>> {
+  if (!claudeReady()) throw new Error("Claude 還沒設定")
+  client ??= new Anthropic()
+  const stream = client.beta.messages.stream(
+    {
+      model: model(),
+      max_tokens: 64000,
+      output_config: { effort: "low", format: zodOutputFormat(shape) },
+      betas: ["server-side-fallback-2026-07-01"],
+      fallbacks: "default",
+      system,
+      messages: [{ role: "user", content: text }],
+    },
+    { timeout: 10 * 60_000 }
+  )
+  const response = await stream.finalMessage()
+  if (response.stop_reason !== "end_turn")
+    throw new Error(`no answer (stop_reason ${response.stop_reason})`)
+  const block = response.content.find((b) => b.type === "text")
+  if (!block || block.type !== "text") throw new Error("no answer")
+  return shape.parse(JSON.parse(block.text))
 }

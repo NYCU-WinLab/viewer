@@ -39,3 +39,8 @@ export type Block =
     }
 
 export type ArticleStatus = "reading" | "ready" | "failed"
+
+export type TranslationStatus = "translating" | "ready" | "failed"
+
+/** A term of the paper, its Chinese name, and a short gloss. */
+export type Glossary = { term: string; zh: string; note: string }[]
