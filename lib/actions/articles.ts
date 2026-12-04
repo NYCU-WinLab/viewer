@@ -11,7 +11,7 @@ import {
 } from "@/lib/actions/documents"
 import { claudeReady, pickGlossary, translateSection } from "@/lib/anthropic"
 import { parseArticle } from "@/lib/article/parse"
-import { piecesOf } from "@/lib/article/sentences"
+import { piecesOf, translatedBlocks } from "@/lib/article/sentences"
 import type { Block } from "@/lib/article/types"
 import { arxivId, fetchArxiv } from "@/lib/arxiv"
 import { db } from "@/lib/db"
@@ -62,7 +62,7 @@ export const getArticle = defineAction({
   name: "get_article",
   title: "文章",
   description:
-    "One version of a document read as an article: its text in reading order as blocks (heading with level, paragraph with the figures and tables it mentions, figure or table with caption, equation in LaTeX, footnote, reference with its number), each with the PDF page it came from; the Traditional Chinese translation of each block by block id, and a glossary of the paper's terms with the Chinese name each gets (translationStatus translating while Claude works through the sections). Null until someone runs read_article; status reading while the OCR works, with pagesDone of pages.",
+    "One version of a document read as an article: its text in reading order as blocks (heading with level, paragraph with the figures and tables it mentions, figure or table with caption, equation in LaTeX, footnote, reference with its number), each with the PDF page it came from; the Traditional Chinese translation by piece id (a paragraph or footnote sentence by sentence as <block id>.<n>, in the order lib/article/sentences.ts cuts it; a heading or a caption by its block id), and a glossary of the paper's terms with the Chinese name each gets (translationStatus translating while Claude works through the sections). Null until someone runs read_article; status reading while the OCR works, with pagesDone of pages.",
   kind: "query",
   guests: true,
   input: target,
@@ -392,12 +392,7 @@ async function jobOf(
 function sectionsOf(blocks: Block[]) {
   const sections: { id: string; text: string }[][] = [[]]
   let size = 0
-  for (const block of blocks) {
-    if (
-      block.kind === "heading" &&
-      /^(?:[\dIVX.]+\s+)?(references|bibliography)$/i.test(block.text)
-    )
-      break
+  for (const block of translatedBlocks(blocks)) {
     const pieces = piecesOf(block)
     if (!pieces.length) continue
     const top = block.kind === "heading" && block.level <= 1

@@ -41,6 +41,19 @@ describe("sentencesOf", () => {
     ])
   })
 
+  test("never cuts inside a subscript", () => {
+    expect(
+      cut("We label the sample H<sub>2. Control</sub>. It is stable.")
+    ).toEqual(["We label the sample H<sub>2. Control</sub>.", "It is stable."])
+  })
+
+  test("a sentence may open with a number", () => {
+    expect(cut("It reaches 95% accuracy. 50 trials were run.")).toEqual([
+      "It reaches 95% accuracy.",
+      "50 trials were run.",
+    ])
+  })
+
   test("leaves a decimal and a lower case start alone", () => {
     expect(cut("It reaches 28.4 BLEU. then more.")).toEqual([
       "It reaches 28.4 BLEU. then more.",

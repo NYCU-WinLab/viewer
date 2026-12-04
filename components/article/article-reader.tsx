@@ -36,7 +36,11 @@ import type {
   Glossary,
   TranslationStatus,
 } from "@/lib/article/types"
-import { piecesOf, sentencesOf } from "@/lib/article/sentences"
+import {
+  piecesOf,
+  sentencesOf,
+  translatedBlocks,
+} from "@/lib/article/sentences"
 import { cn } from "@/lib/utils"
 
 export type Article = {
@@ -297,7 +301,7 @@ function Translation({
   starting: boolean
   onRetry: () => void
 }) {
-  const pieces = article.blocks.flatMap(piecesOf)
+  const pieces = translatedBlocks(article.blocks).flatMap(piecesOf)
   const wanted = pieces.length
   const done = pieces.filter((piece) => article.translations[piece.id]).length
   if (article.translationStatus === "translating")

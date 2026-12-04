@@ -262,7 +262,10 @@ export function ArticleNotes({
             : null
         const caret = target && caretAt(event.clientX, event.clientY)
         if (!target || !caret || !target.contains(caret[0])) return
-        const at = baseOf(target) + offsetOf(target, ...caret)
+        // Within the clicked sentence: its end is not the next one's start.
+        const base = baseOf(target)
+        const length = target.textContent?.length ?? 0
+        const at = base + Math.min(offsetOf(target, ...caret), length - 1)
         const [block, lang] = target.getAttribute("data-text")!.split(":")
         const hit = marks
           .filter(({ geometry: { text } }) => {
@@ -283,20 +286,29 @@ export function ArticleNotes({
         return
       }
       if (!element) return
-      // One mark stays in one sentence: a selection running on is cut.
-      if (!element.contains(range.endContainer))
-        range.setEnd(element, element.childNodes.length)
+      // One mark stays in one block and language: a selection running on
+      // into another is cut at the end of the sentence it starts in.
       const key = element.getAttribute("data-text")!
+      const endNode = range.endContainer
+      const endPiece = (
+        endNode instanceof Element ? endNode : endNode.parentElement
+      )?.closest("[data-text]")
+      const until =
+        endPiece?.getAttribute("data-text") === key ? endPiece : element
+      if (until === element && !element.contains(range.endContainer))
+        range.setEnd(element, element.childNodes.length)
       const all = textOf(key)
-      const base = baseOf(element)
       const start =
-        base + offsetOf(element, range.startContainer, range.startOffset)
-      const end = base + offsetOf(element, range.endContainer, range.endOffset)
+        baseOf(element) +
+        offsetOf(element, range.startContainer, range.startOffset)
+      const end =
+        baseOf(until) + offsetOf(until, range.endContainer, range.endOffset)
       const exact = all.slice(start, end)
       if (!exact.trim()) return
       const [block, lang] = key.split(":") as [string, Lang]
       const page = Number(element.getAttribute("data-block-page")) || 1
-      const box = element.getBoundingClientRect()
+      // The buttons sit by the end of the selection.
+      const box = until.getBoundingClientRect()
       const last = [...range.getClientRects()].at(-1)
       if (!last) return
       setPicked({
@@ -305,7 +317,7 @@ export function ArticleNotes({
         y: Math.min(1, Math.max(0, (last.bottom - box.top) / box.height)),
         text: exact.replace(/\s+/g, " ").trim().slice(0, 2000),
         context: all.slice(Math.max(0, start - 800), end + 800),
-        container: element,
+        container: until,
         draft: {
           tool: "highlight",
           page,

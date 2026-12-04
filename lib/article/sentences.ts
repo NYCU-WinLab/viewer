@@ -32,13 +32,14 @@ const ABBREVIATIONS = new Set([
 
 /** The sentences of a paragraph's markdown, each with the spaces after it,
  * so they join back into the text exactly. Never cuts inside $math$,
- * **bold**, brackets or parentheses. */
+ * **bold**, <sup> or <sub>, brackets or parentheses. */
 export function sentencesOf(text: string): string[] {
   const out: string[] = []
   let start = 0
   let math = false
   let bold = false
   let depth = 0
+  let tag = false
   for (let i = 0; i < text.length; i++) {
     const char = text[i]
     if (char === "\\") {
@@ -55,16 +56,22 @@ export function sentencesOf(text: string): string[] {
       i++
       continue
     }
+    const open = /^<(\/?)(sup|sub)>/i.exec(text.slice(i, i + 6))
+    if (open) {
+      tag = !open[1]
+      i += open[0].length - 1
+      continue
+    }
     if (char === "(" || char === "[") depth++
     else if ((char === ")" || char === "]") && depth > 0) depth--
-    if (bold || depth > 0 || !".!?".includes(char)) continue
+    if (bold || tag || depth > 0 || !".!?".includes(char)) continue
     // The sentence may close a quote after its stop.
     let end = i + 1
     while (end < text.length && "\"'”’".includes(text[end])) end++
     let next = end
     while (next < text.length && /\s/.test(text[next])) next++
     if (next === end || next === text.length) continue
-    if (!/[A-Z“"*]/.test(text[next])) continue
+    if (!/[A-Z0-9“"*]/.test(text[next])) continue
     if (char === ".") {
       const word = /([A-Za-z.]+)$/.exec(text.slice(start, i))?.[1] ?? ""
       if (ABBREVIATIONS.has(word.toLowerCase())) continue
@@ -82,6 +89,16 @@ export function sentencesOf(text: string): string[] {
 /** Whether a block is shown sentence by sentence. */
 export const bySentence = (block: Block) =>
   block.kind === "paragraph" || block.kind === "note"
+
+/** The blocks that get translated: all before the references. */
+export function translatedBlocks(blocks: Block[]) {
+  const end = blocks.findIndex(
+    (block) =>
+      block.kind === "heading" &&
+      /^(?:[\dIVX.]+\s+)?(references|bibliography)$/i.test(block.text)
+  )
+  return end < 0 ? blocks : blocks.slice(0, end)
+}
 
 /** What of a block gets translated, each piece with the id its Chinese is
  * stored under: a sentence of a paragraph or a note, a heading, a caption.
