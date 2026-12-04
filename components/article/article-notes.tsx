@@ -45,6 +45,28 @@ function offsetOf(element: Element, node: Node, offset: number) {
   return range.toString().length
 }
 
+/** The pieces a block's text in one language is drawn in (a sentence
+ * each), in reading order. Offsets of a mark count through all of them. */
+const piecesOf = (key: string) => [
+  ...document.querySelectorAll(`[data-text="${key}"]`),
+]
+
+/** Where a piece starts in its block's text. */
+function baseOf(element: Element) {
+  let base = 0
+  for (const piece of piecesOf(element.getAttribute("data-text")!)) {
+    if (piece === element) return base
+    base += piece.textContent?.length ?? 0
+  }
+  return base
+}
+
+/** The whole text of a block in one language. */
+const textOf = (key: string) =>
+  piecesOf(key)
+    .map((piece) => piece.textContent ?? "")
+    .join("")
+
 /** The boxes of a span of an element's text, in pixels from its top left. */
 function boxesOf(element: Element, start: number, end: number) {
   const from = pointAt(element, start)
@@ -64,8 +86,9 @@ function boxesOf(element: Element, start: number, end: number) {
     }))
 }
 
-/** The words of one block in one language, with the marks on them drawn
- * behind the text. Selecting words in it offers a sticky note. */
+/** Words of one block in one language (a sentence of it), with the marks
+ * on them drawn behind the text. Selecting words in it offers a sticky
+ * note. */
 export function MarkedText({
   block,
   page,
@@ -89,22 +112,32 @@ export function MarkedText({
   )
   const ref = React.useRef<HTMLParagraphElement>(null)
   const [boxes, setBoxes] = React.useState<
-    { id: string; boxes: ReturnType<typeof boxesOf> }[]
+    { id: string; last: boolean; boxes: ReturnType<typeof boxesOf> }[]
   >([])
   React.useLayoutEffect(() => {
     const element = ref.current
     if (!element || !own.length) return setBoxes([])
-    const draw = () =>
+    const draw = () => {
+      const base = baseOf(element)
+      const length = element.textContent?.length ?? 0
       setBoxes(
-        own.map((mark) => ({
-          id: mark.id,
-          boxes: boxesOf(
-            element,
-            mark.geometry.text.start,
-            mark.geometry.text.end
-          ),
-        }))
+        own
+          .filter(
+            ({ geometry: { text } }) =>
+              text.start < base + length && text.end > base
+          )
+          .map((mark) => ({
+            id: mark.id,
+            // The note hangs beside the piece where the mark ends.
+            last: mark.geometry.text.end <= base + length,
+            boxes: boxesOf(
+              element,
+              Math.max(0, mark.geometry.text.start - base),
+              Math.min(length, mark.geometry.text.end - base)
+            ),
+          }))
       )
+    }
     draw()
     const observer = new ResizeObserver(draw)
     observer.observe(element)
@@ -125,7 +158,9 @@ export function MarkedText({
             key={`${mark.id}-${index}`}
             aria-hidden
             // The note hangs beside the last line of the mark.
-            data-mark={index === mark.boxes.length - 1 ? mark.id : undefined}
+            data-mark={
+              mark.last && index === mark.boxes.length - 1 ? mark.id : undefined
+            }
             ref={place(box)}
             className={cn(
               "pointer-events-none absolute text-box -z-10 bg-marker",
@@ -162,12 +197,7 @@ const caretAt = (x: number, y: number): [Node, number] | null => {
  * languages. */
 const contextOf = (mark: TextMark) =>
   (["en", "zh"] as const)
-    .map(
-      (lang) =>
-        document.querySelector(
-          `[data-text="${mark.geometry.text.block}:${lang}"]`
-        )?.textContent ?? ""
-    )
+    .map((lang) => textOf(`${mark.geometry.text.block}:${lang}`))
     .filter(Boolean)
     .join("\n\n")
     .slice(0, 6000)
@@ -232,13 +262,19 @@ export function ArticleNotes({
             : null
         const caret = target && caretAt(event.clientX, event.clientY)
         if (!target || !caret || !target.contains(caret[0])) return
-        const at = offsetOf(target, ...caret)
+        // Only marks on the clicked sentence: its end is not the next
+        // one's start.
+        const base = baseOf(target)
+        const length = target.textContent?.length ?? 0
+        const at = base + offsetOf(target, ...caret)
         const [block, lang] = target.getAttribute("data-text")!.split(":")
         const hit = marks
           .filter(({ geometry: { text } }) => {
             return (
               text.block === block &&
               text.lang === lang &&
+              text.start < base + length &&
+              text.end > base &&
               text.start <= at &&
               at < text.end
             )
@@ -253,20 +289,29 @@ export function ArticleNotes({
         return
       }
       if (!element) return
-      // One mark stays in one paragraph: a selection running on is cut.
-      if (!element.contains(range.endContainer))
+      // One mark stays in one block and language: a selection running on
+      // into another is cut at the end of the sentence it starts in.
+      const key = element.getAttribute("data-text")!
+      const endNode = range.endContainer
+      const endPiece = (
+        endNode instanceof Element ? endNode : endNode.parentElement
+      )?.closest("[data-text]")
+      const until =
+        endPiece?.getAttribute("data-text") === key ? endPiece : element
+      if (until === element && !element.contains(range.endContainer))
         range.setEnd(element, element.childNodes.length)
-      const all = element.textContent ?? ""
-      const start = offsetOf(element, range.startContainer, range.startOffset)
-      const end = offsetOf(element, range.endContainer, range.endOffset)
+      const all = textOf(key)
+      const start =
+        baseOf(element) +
+        offsetOf(element, range.startContainer, range.startOffset)
+      const end =
+        baseOf(until) + offsetOf(until, range.endContainer, range.endOffset)
       const exact = all.slice(start, end)
       if (!exact.trim()) return
-      const [block, lang] = element.getAttribute("data-text")!.split(":") as [
-        string,
-        Lang,
-      ]
+      const [block, lang] = key.split(":") as [string, Lang]
       const page = Number(element.getAttribute("data-block-page")) || 1
-      const box = element.getBoundingClientRect()
+      // The buttons sit by the end of the selection.
+      const box = until.getBoundingClientRect()
       const last = [...range.getClientRects()].at(-1)
       if (!last) return
       setPicked({
@@ -275,7 +320,7 @@ export function ArticleNotes({
         y: Math.min(1, Math.max(0, (last.bottom - box.top) / box.height)),
         text: exact.replace(/\s+/g, " ").trim().slice(0, 2000),
         context: all.slice(Math.max(0, start - 800), end + 800),
-        container: element,
+        container: until,
         draft: {
           tool: "highlight",
           page,
@@ -360,8 +405,13 @@ export function ArticleNotes({
 
 /** Scrolls to a mark's words and opens its note. */
 export function focusMark(mark: TextMark) {
-  const { block, lang } = mark.geometry.text
-  document
-    .querySelector(`[data-text="${block}:${lang}"]`)
-    ?.scrollIntoView({ behavior: "smooth", block: "center" })
+  const { block, lang, start } = mark.geometry.text
+  let base = 0
+  const pieces = piecesOf(`${block}:${lang}`)
+  const piece =
+    pieces.find((piece) => {
+      base += piece.textContent?.length ?? 0
+      return start < base
+    }) ?? pieces[0]
+  piece?.scrollIntoView({ behavior: "smooth", block: "center" })
 }

@@ -11,6 +11,7 @@ import {
 } from "@/lib/actions/documents"
 import { claudeReady, pickGlossary, translateSection } from "@/lib/anthropic"
 import { parseArticle } from "@/lib/article/parse"
+import { piecesOf, translatedBlocks } from "@/lib/article/sentences"
 import type { Block } from "@/lib/article/types"
 import { arxivId, fetchArxiv } from "@/lib/arxiv"
 import { db } from "@/lib/db"
@@ -61,7 +62,7 @@ export const getArticle = defineAction({
   name: "get_article",
   title: "文章",
   description:
-    "One version of a document read as an article: its text in reading order as blocks (heading with level, paragraph with the figures and tables it mentions, figure or table with caption, equation in LaTeX, footnote, reference with its number), each with the PDF page it came from; the Traditional Chinese translation of each block by block id, and a glossary of the paper's terms with the Chinese name each gets (translationStatus translating while Claude works through the sections). Null until someone runs read_article; status reading while the OCR works, with pagesDone of pages.",
+    "One version of a document read as an article: its text in reading order as blocks (heading with level, paragraph with the figures and tables it mentions, figure or table with caption, equation in LaTeX, footnote, reference with its number), each with the PDF page it came from; the Traditional Chinese translation by piece id (a paragraph or footnote sentence by sentence as <block id>.<n>, in the order lib/article/sentences.ts cuts it; a heading or a caption by its block id), and a glossary of the paper's terms with the Chinese name each gets (translationStatus translating while Claude works through the sections). Null until someone runs read_article; status reading while the OCR works, with pagesDone of pages.",
   kind: "query",
   guests: true,
   input: target,
@@ -385,39 +386,23 @@ async function jobOf(
   return sent.id
 }
 
-/** The words of a block worth translating, or null. */
-function wordsOf(block: Block) {
-  if (
-    block.kind === "heading" ||
-    block.kind === "paragraph" ||
-    block.kind === "note"
-  )
-    return block.text
-  if (block.kind === "figure" && block.caption) return block.caption
-  return null
-}
-
-/** The blocks to translate, in sections of about a page and a half: a
- * section breaks at a top heading or when it grows long. References stay
- * in English. */
+/** The pieces to translate (sentences, headings, captions), in sections
+ * of about a page and a half: a section breaks at a top heading or when it
+ * grows long. References stay in English. */
 function sectionsOf(blocks: Block[]) {
   const sections: { id: string; text: string }[][] = [[]]
   let size = 0
-  for (const block of blocks) {
-    if (
-      block.kind === "heading" &&
-      /^(?:[\dIVX.]+\s+)?(references|bibliography)$/i.test(block.text)
-    )
-      break
-    const text = wordsOf(block)
-    if (!text) continue
+  for (const block of translatedBlocks(blocks)) {
+    const pieces = piecesOf(block)
+    if (!pieces.length) continue
     const top = block.kind === "heading" && block.level <= 1
     if ((top || size > 6000) && sections.at(-1)!.length) {
       sections.push([])
       size = 0
     }
-    sections.at(-1)!.push({ id: block.id, text })
-    size += text.length
+    // A paragraph's sentences stay in one section, read together.
+    sections.at(-1)!.push(...pieces)
+    for (const piece of pieces) size += piece.text.length
   }
   return sections.filter((section) => section.length)
 }
@@ -466,7 +451,11 @@ function translate(versionId: string, worker: string) {
     let glossary = row.article.glossary
     if (!glossary) {
       const sample = blocks
-        .map(wordsOf)
+        .map((block) =>
+          piecesOf(block)
+            .map((piece) => piece.text)
+            .join("")
+        )
         .filter(Boolean)
         .join("\n\n")
         .slice(0, 30_000)

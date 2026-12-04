@@ -275,6 +275,7 @@ const sectionShape = z.object({
 const sectionTranslator = `${reader} Translate one section of a paper into Traditional Chinese as used in Taiwan, item by item, for a reader who reads the English beside it.
 
 - Return every item, with its id unchanged, translated completely and faithfully: no summary, nothing added, the paper's hedges and numbers kept.
+- Items whose ids share the part before the dot (b12.0, b12.1, ...) are the sentences of one paragraph, in order. Read the paragraph whole, but give each sentence its own Chinese sentence, so a reader can match them one by one: never move words from one sentence into another.
 - Use the glossary's Chinese name for each of its terms. The first time a term appears in this section, write the Chinese name followed by the English in parentheses, e.g. 分組查詢注意力（grouped-query attention, GQA）; after that, the Chinese name alone.
 - Copy exactly, without translating: math between $ signs, citations such as [3] or [6, 3], figure and table references such as Fig. 2, Figure 3(a) or Table II, URLs, code, and **bold** markers around the words they wrap.
 - Write natural academic Chinese, not word-for-word English order. A heading stays short.`
