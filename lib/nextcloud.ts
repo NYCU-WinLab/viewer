@@ -39,6 +39,10 @@ async function dav(method: string, url: string, init: RequestInit = {}) {
   })
 }
 
+/** Aborts the request, body included, after timeoutMs; none when unset. */
+const signalOf = (timeoutMs?: number): RequestInit =>
+  timeoutMs ? { signal: AbortSignal.timeout(timeoutMs) } : {}
+
 function fail(action: string, response: Response): never {
   throw new Error(`Nextcloud ${action} failed: ${response.status}`)
 }
@@ -46,23 +50,29 @@ function fail(action: string, response: Response): never {
 /** Stores files of one document, creating its folder first. */
 export async function putDocumentFiles(
   documentId: string,
-  files: { name: string; body: Uint8Array; type: string }[]
+  files: { name: string; body: Uint8Array; type: string }[],
+  timeoutMs?: number
 ) {
-  const folder = await dav("MKCOL", path(documentId))
+  const folder = await dav("MKCOL", path(documentId), signalOf(timeoutMs))
   // 405: the folder is already there.
   if (!folder.ok && folder.status !== 405) fail("MKCOL", folder)
   for (const file of files) {
     const response = await dav("PUT", path(documentId, file.name), {
       body: file.body as BodyInit,
       headers: { "content-type": file.type },
+      ...signalOf(timeoutMs),
     })
     if (!response.ok) fail("PUT", response)
   }
 }
 
 /** Streams one file, or null when it is not there. */
-export async function getDocumentFile(documentId: string, file: string) {
-  const response = await dav("GET", path(documentId, file))
+export async function getDocumentFile(
+  documentId: string,
+  file: string,
+  timeoutMs?: number
+) {
+  const response = await dav("GET", path(documentId, file), signalOf(timeoutMs))
   if (response.status === 404) return null
   if (!response.ok) fail("GET", response)
   return response

@@ -134,7 +134,8 @@ function chunks(markdown: string, page: number): Raw[] {
         body.push(lines[i].slice(0, end))
         after = lines[i].slice(end + 2).trim()
       }
-      const content = body.join("\n").replace(/^\n+|\s+$/g, "")
+      // trimEnd, not /\s+$/: that pattern restarts at every space of a long run.
+      const content = body.join("\n").replace(/^\n+/, "").trimEnd()
       if (close === "```") out.push({ kind: "code", page, code: content })
       else out.push({ kind: "equation", page, tex: content.trim() })
       if (after) buffer.push(after)
@@ -147,19 +148,30 @@ function chunks(markdown: string, page: number): Raw[] {
   return out
 }
 
+/** The longest chunk of one page read as text or a table. The tag
+ * patterns below slow down on a long run of tags, and no real paragraph
+ * or table is this long. */
+const MAX_CHUNK = 50_000
+
 function classify(text: string, page: number): Raw[] {
+  // These run on the whole chunk, since a figure's data URL is longer than
+  // MAX_CHUNK. Each class stops at the character that starts the next match
+  // ("[", "(", "<"), so a long run of "![" or "<p" stays linear.
   const images = [
-    ...text.matchAll(/!\[[^\]]*\]\((data:image\/[a-z]+;base64,[^)\s]+)\)/g),
+    ...text.matchAll(
+      /!\[[^\[\]\n]*\]\((data:image\/[a-z]+;base64,[^()\s]+)\)/g
+    ),
   ].map((m) => m[1])
   const rest = text
-    .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
-    .replace(/<\/?(?:div|p|br)[^>]*>/g, "")
+    .replace(/!\[[^\[\]\n]*\]\([^()\n]*\)/g, "")
+    .replace(/<\/?(?:div|p|br)\b[^<>]*>/g, "")
     .trim()
   if (images.length) {
     const out: Raw[] = [{ kind: "image", page, data: images }]
     if (rest) out.push(...classify(rest, page))
     return out
   }
+  if (text.length > MAX_CHUNK) text = text.slice(0, MAX_CHUNK)
   if (/<table[\s>]/i.test(text))
     return [{ kind: "table", page, table: htmlTable(text) }]
   if (
@@ -239,7 +251,9 @@ const sentenceWord =
 
 /** Whether text picks up a sentence the previous paragraph left open. */
 function continues(previous: string, text: string) {
-  const open = previous.trim()
+  // Only the end matters; testing the whole paragraph on every join would
+  // make a long run of joined chunks quadratic.
+  const open = previous.trimEnd().slice(-200)
   if (ends.test(open) || /^[\u2022\-*]\s/.test(text)) return false
   // Mid-sentence on either side of the cut.
   return /^[a-z(,;]/.test(text.trim()) || /[a-z,]$/.test(open)
@@ -318,12 +332,20 @@ export function parseArticle(
   })
 
   let inReferences = false
+  // The last block a paragraph may continue: figures and notes sit between
+  // the two halves of a cut paragraph.
+  let last: Block | undefined
+  const joined = new Map<Block, string[]>()
+  const push = (block: Block) => {
+    blocks.push(block)
+    if (block.kind !== "figure" && block.kind !== "note") last = block
+  }
   raws.forEach((raw, index) => {
     if (used.has(index)) return
     const parts = owner.get(index)
     if (parts && raw.kind === "text") {
       const media = parts.map((j) => raws[j])
-      blocks.push({
+      push({
         id: id(),
         kind: "figure",
         page: raw.page,
@@ -344,7 +366,7 @@ export function parseArticle(
           text.replace(/^[\dIVX.]+\s+/, "")
         )
         const level = numbering(text) ?? 1
-        blocks.push({ id: id(), kind: "heading", page: raw.page, level, text })
+        push({ id: id(), kind: "heading", page: raw.page, level, text })
         return
       }
       case "image":
@@ -352,7 +374,7 @@ export function parseArticle(
       case "code": {
         const files = raw.kind === "image" ? saveImages(raw.data) : []
         if (raw.kind === "image" && !files.length) return
-        blocks.push({
+        push({
           id: id(),
           kind: "figure",
           page: raw.page,
@@ -365,7 +387,7 @@ export function parseArticle(
         return
       }
       case "equation":
-        blocks.push({
+        push({
           id: id(),
           kind: "equation",
           page: raw.page,
@@ -374,7 +396,7 @@ export function parseArticle(
         return
       case "note":
         if (raw.text)
-          blocks.push({
+          push({
             id: id(),
             kind: "note",
             page: raw.page,
@@ -385,7 +407,7 @@ export function parseArticle(
         if (isLabel(index)) return
         const reference = raw.text.match(/^\[(\d+)\]\s*(.+)$/)
         if (inReferences && reference) {
-          blocks.push({
+          push({
             id: id(),
             kind: "reference",
             page: raw.page,
@@ -395,31 +417,39 @@ export function parseArticle(
           return
         }
         // Join a paragraph a column, a page or a float cut in two.
-        const previous = [...blocks]
-          .reverse()
-          .find((b) => b.kind !== "figure" && b.kind !== "note")
-        if (
+        // The pieces are joined once after the loop, so a long run of joins
+        // stays linear.
+        const previous = last
+        const pieces =
           previous &&
-          (previous.kind === "paragraph" || previous.kind === "reference") &&
-          continues(previous.text, raw.text)
-        ) {
+          (previous.kind === "paragraph" || previous.kind === "reference")
+            ? (joined.get(previous) ?? [previous.text])
+            : undefined
+        const end = pieces?.[pieces.length - 1]
+        if (previous && pieces && end && continues(end, raw.text)) {
           // A word broken at the end of a line loses its hyphen.
-          previous.text = /[a-z]-$/.test(previous.text)
-            ? `${previous.text.slice(0, -1)}${raw.text}`
-            : `${previous.text} ${raw.text}`
-          if (previous.kind === "paragraph")
-            previous.mentions = mentionsOf(previous.text)
+          if (/[a-z]-$/.test(end)) {
+            pieces[pieces.length - 1] = end.slice(0, -1)
+            pieces.push(raw.text)
+          } else pieces.push(` ${raw.text}`)
+          joined.set(previous, pieces)
           return
         }
-        blocks.push({
+        push({
           id: id(),
           kind: "paragraph",
           page: raw.page,
           text: raw.text,
-          mentions: mentionsOf(raw.text),
+          mentions: [],
         })
       }
     }
   })
+  for (const [block, pieces] of joined)
+    if (block.kind === "paragraph" || block.kind === "reference")
+      block.text = pieces.join("")
+  // Mentions are read once a paragraph is whole, not on every join.
+  for (const block of blocks)
+    if (block.kind === "paragraph") block.mentions = mentionsOf(block.text)
   return { blocks, images }
 }
