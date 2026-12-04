@@ -239,6 +239,10 @@ function decodeImage(data: string) {
 
 const ends = /[.!?:;]["'”’)\]]*$|\$$/
 
+/** Words a figure's label seldom has but a sentence does. */
+const sentenceWord =
+  /\b(we|i|you|they|it|our|is|are|was|were|be|been|has|have|had|can|will|would|should|may|do|does|did|use[sd]?|measure[sd]?|show[sd]?|take[sd]?|run|runs|ran|compare[sd]?|report(?:ed|s)?)\b/i
+
 /** Whether text picks up a sentence the previous paragraph left open. */
 function continues(previous: string, text: string) {
   const open = previous.trim()
@@ -271,13 +275,16 @@ export function parseArticle(
 
   const isMedia = (raw?: Raw) =>
     raw?.kind === "image" || raw?.kind === "table" || raw?.kind === "code"
-  // A short line between images is a label drawn inside the figure.
+  // A short line next to an image is a label drawn inside the figure, unless
+  // it reads like the start of a sentence (it has a verb or a subject).
   const isLabel = (index: number) => {
     const raw = raws[index]
     return (
       raw?.kind === "text" &&
       raw.text.length < 60 &&
       !ends.test(raw.text) &&
+      raw.text.split(/\s+/).length <= 4 &&
+      !sentenceWord.test(raw.text) &&
       (raws[index - 1]?.kind === "image" || raws[index + 1]?.kind === "image")
     )
   }
@@ -293,15 +300,25 @@ export function parseArticle(
       if (isMedia(raws[j]) || isLabel(j)) before.unshift(j)
       else break
     }
-    let parts = before.filter((j) => isMedia(raws[j]))
-    if (!parts.length) {
-      const after: number[] = []
-      for (let j = index + 1; j < raws.length && !used.has(j); j++) {
-        if (isMedia(raws[j])) after.push(j)
-        else break
-      }
-      parts = after
-    } else parts = before
+    const after: number[] = []
+    for (let j = index + 1; j < raws.length && !used.has(j); j++) {
+      if (isMedia(raws[j])) after.push(j)
+      else break
+    }
+    const above = before.filter((j) => isMedia(raws[j]))
+    // A table's caption usually sits above it, so it prefers the media after
+    // it and leaves an earlier uncaptioned table alone; a figure's caption
+    // sits below.
+    const tableFirst = captionKey(raw.text)?.startsWith("tab:")
+    const parts = tableFirst
+      ? after.length
+        ? after
+        : above.length
+          ? before
+          : []
+      : above.length
+        ? before
+        : after
     for (const j of parts) used.add(j)
     owner.set(index, parts)
   })

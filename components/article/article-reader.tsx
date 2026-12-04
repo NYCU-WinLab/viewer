@@ -2,12 +2,17 @@
 
 import "katex/dist/katex.min.css"
 
-import { BookAIcon, ListIcon } from "lucide-react"
+import { BookAIcon, ListIcon, StickyNoteIcon } from "lucide-react"
 import { useRouter } from "next/navigation"
 import * as React from "react"
 import { toast } from "sonner"
 
 import { readAsArticle } from "@/app/actions"
+import {
+  ArticleNotes,
+  MarkedText,
+  focusMark,
+} from "@/components/article/article-notes"
 import {
   type Figure,
   Inline,
@@ -15,6 +20,9 @@ import {
   Tex,
 } from "@/components/article/inline"
 import { ViewSwitch } from "@/components/article/view-switch"
+import { NoteSummary } from "@/components/reader/note-summary"
+import { MarkList } from "@/components/reader/reader"
+import type { TextMark } from "@/components/reader/types"
 import { Button } from "@/components/ui/button"
 import {
   Toolbar,
@@ -54,6 +62,11 @@ export function ArticleReader({
   version,
   article,
   canStart,
+  marks,
+  canComment,
+  canManage,
+  canAsk,
+  people,
   actions,
 }: {
   documentId: string
@@ -61,6 +74,15 @@ export function ArticleReader({
   article: Article | null
   /** May start the reading (members, not guests). */
   canStart: boolean
+  /** The marks made on the article's words, with their sticky notes. */
+  marks: TextMark[]
+  canComment: boolean
+  /** Edit access: may delete anyone's mark. */
+  canManage: boolean
+  /** Claude is set up. */
+  canAsk: boolean
+  /** Names of the others who can open the document, to mention. */
+  people: string[]
   /** More buttons for the tool bar: versions, sharing. */
   actions?: React.ReactNode
 }) {
@@ -84,6 +106,12 @@ export function ArticleReader({
 
   const blocks = React.useMemo(() => article?.blocks ?? [], [article])
   const headings = blocks.filter((b): b is Heading => b.kind === "heading")
+  const [selected, setSelected] = React.useState<string | null>(null)
+  const noted = marks.filter((m) => m.comments.length > 0)
+  const pick = (mark: TextMark) => {
+    focusMark(mark)
+    setSelected(mark.id)
+  }
 
   return (
     <div className="flex items-start gap-10 pb-24">
@@ -105,12 +133,24 @@ export function ArticleReader({
               starting={starting}
               onRetry={start}
             />
-            <Body
+            <ArticleNotes
               documentId={documentId}
               version={version}
-              blocks={blocks}
-              translations={article.translations}
-            />
+              marks={marks}
+              canComment={canComment}
+              canManage={canManage}
+              canAsk={canAsk}
+              people={people}
+              selected={selected}
+              onSelect={setSelected}
+            >
+              <Body
+                documentId={documentId}
+                version={version}
+                blocks={blocks}
+                translations={article.translations}
+              />
+            </ArticleNotes>
           </>
         ) : (
           <Status
@@ -164,6 +204,33 @@ export function ArticleReader({
               </ToolbarPanelTrigger>
               <ToolbarPanelContent className="max-h-96 min-w-80">
                 <GlossaryList glossary={article.glossary} />
+              </ToolbarPanelContent>
+            </ToolbarPanel>
+          )}
+          {article?.status === "ready" && (
+            <ToolbarPanel>
+              <ToolbarPanelTrigger
+                render={
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label="所有便利貼"
+                    className="rounded-full"
+                  />
+                }
+              >
+                <StickyNoteIcon />
+              </ToolbarPanelTrigger>
+              <ToolbarPanelContent className="max-h-96 min-w-80 p-1">
+                {canAsk && noted.length > 0 && (
+                  <NoteSummary
+                    documentId={documentId}
+                    version={version}
+                    marks={noted}
+                    onPick={pick}
+                  />
+                )}
+                <MarkList marks={noted} onPick={pick} />
               </ToolbarPanelContent>
             </ToolbarPanel>
           )}
@@ -361,14 +428,16 @@ function Body({
     ),
   }
   /** The Chinese under a block, once it is there. */
-  const zh = (id: string, className?: string) =>
-    translations[id] ? (
-      <p
-        lang="zh-Hant"
-        className={cn("break-words text-muted-foreground", className)}
+  const zh = (block: Block) =>
+    translations[block.id] ? (
+      <MarkedText
+        block={block.id}
+        page={block.page}
+        lang="zh"
+        className="text-muted-foreground"
       >
-        <Inline text={translations[id]} lookup={lookup} />
-      </p>
+        <Inline text={translations[block.id]} lookup={lookup} />
+      </MarkedText>
     ) : null
 
   return (
@@ -406,10 +475,10 @@ function Body({
                 className="flex flex-col gap-6"
               >
                 <div className="flex flex-col gap-2">
-                  <p lang="en" className="break-words">
+                  <MarkedText block={block.id} page={block.page} lang="en">
                     <Inline text={block.text} lookup={lookup} />
-                  </p>
-                  {zh(block.id)}
+                  </MarkedText>
+                  {zh(block)}
                 </div>
                 {/* Each figure it mentions, right below it. */}
                 {block.mentions.map((key) => {
@@ -446,10 +515,15 @@ function Body({
           case "note":
             return (
               <div key={block.id} className="flex flex-col gap-1">
-                <p className="text-muted-foreground">
+                <MarkedText
+                  block={block.id}
+                  page={block.page}
+                  lang="en"
+                  className="text-muted-foreground"
+                >
                   <Inline text={block.text} />
-                </p>
-                {zh(block.id)}
+                </MarkedText>
+                {zh(block)}
               </div>
             )
           case "reference":

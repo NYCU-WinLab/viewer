@@ -372,6 +372,15 @@
   top: calc(var(--y) * 100%);
 }
 
+/* One line of a mark on words of the article, in pixels from the top left
+   of its paragraph. */
+@utility text-box {
+  left: var(--left);
+  top: var(--top);
+  width: var(--width);
+  height: var(--height);
+}
+
 /* The list of sticky notes beside the pages: between the top corner and
    the tool bar. */
 @utility note-list {

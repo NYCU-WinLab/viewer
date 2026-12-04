@@ -181,3 +181,50 @@ test("a page with a huge run of table rows parses fast", () => {
   parseArticle([{ index: 0, markdown }], "v1-fig")
   expect(performance.now() - started).toBeLessThan(1000)
 })
+
+test("a short sentence before a figure stays body text", () => {
+  const { blocks } = parseArticle(
+    [
+      {
+        index: 0,
+        markdown: `We measure packet loss
+
+![](data:image/jpeg;base64,${jpeg})
+
+Fig. 1: Loss over time.
+
+using a trace.`,
+      },
+    ],
+    "x"
+  )
+  const text = blocks.flatMap((b) => (b.kind === "paragraph" ? [b.text] : []))
+  expect(text.join(" ")).toContain("We measure packet loss")
+  expect(text.join(" ")).toContain("using a trace.")
+})
+
+test("a caption-first table does not take the table before it", () => {
+  const { blocks } = parseArticle(
+    [
+      {
+        index: 0,
+        markdown: `| A | B |
+| --- | --- |
+| 1 | 2 |
+
+Table 2: Rates.
+
+| C | D |
+| --- | --- |
+| 3 | 4 |`,
+      },
+    ],
+    "x"
+  )
+  const figures = blocks.flatMap((b) => (b.kind === "figure" ? [b] : []))
+  expect(figures.length).toBe(2)
+  expect(figures[0].caption).toBe("")
+  expect(figures[0].table).toContain("| A | B |")
+  expect(figures[1].caption).toBe("Table 2: Rates.")
+  expect(figures[1].table).toContain("| C | D |")
+})
