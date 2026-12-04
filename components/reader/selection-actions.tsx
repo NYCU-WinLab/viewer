@@ -54,17 +54,21 @@ function noteOf(answer: Translation | string) {
 
 // Small buttons where a selection ends: write a sticky note on it,
 // translate it, or have it explained (a box: note or explain). Nothing
-// larger opens until one is pressed. They sit inside the page, so they
-// scroll with it.
+// larger opens until one is pressed. They sit inside the page (or the
+// paragraph), so they scroll with it.
 export function SelectionActions({
   documentId,
   picked,
+  container,
   onNote,
   onKeep,
   canAsk,
 }: {
   documentId: string
   picked: Picked
+  /** What x and y are fractions of, and where the buttons hang: the page
+   * by default, or a paragraph of the article view. */
+  container?: Element
   /** Opens the sticky note of the selection; absent when the reader may
    * not comment. */
   onNote?: () => void
@@ -85,7 +89,8 @@ export function SelectionActions({
     },
     [picked.x, picked.y]
   )
-  const page = document.querySelector(`[data-page="${picked.page}"]`)
+  const page =
+    container ?? document.querySelector(`[data-page="${picked.page}"]`)
   const canTranslate = canAsk && !!picked.text
   const canExplain = canAsk && (!!picked.text || !!picked.rect)
   if (!page || (!onNote && !canExplain)) return null

@@ -117,7 +117,18 @@ export type Tool = "highlight" | "box" | "pen"
  * holds at any zoom. highlight: the selected lines' boxes; box: one box;
  * pen: one stroke's points. */
 export type Geometry =
-  { rects: [number, number, number, number][] } | { points: [number, number][] }
+  | { rects: [number, number, number, number][] }
+  | { points: [number, number][] }
+  /** Words in the article view: offsets into one block's English text or
+   * its Chinese translation. */
+  | { text: TextSpan }
+
+export type TextSpan = {
+  block: string
+  lang: "en" | "zh"
+  start: number
+  end: number
+}
 
 /** The text under a mark when there is any, to find it again in a newer
  * version: the exact words and a little context on each side. */

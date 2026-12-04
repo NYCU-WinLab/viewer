@@ -4,6 +4,7 @@ import { ArticleReader } from "@/components/article/article-reader"
 import { DocumentActions } from "@/components/reader/document-actions"
 import { PresenceProvider, Viewers } from "@/components/reader/presence"
 import { Reader } from "@/components/reader/reader"
+import { isPageMark, isTextMark } from "@/components/reader/types"
 import { ViewerShell } from "@/components/viewer-shell"
 import { atLeast } from "@/lib/actions/access"
 import { getArticle } from "@/lib/actions/articles"
@@ -75,6 +76,13 @@ export default async function DocumentPage({
             version={version}
             article={article}
             canStart={!(await isGuest(actor.userId))}
+            marks={marks.filter(isTextMark)}
+            canComment={atLeast(doc.access, "comment")}
+            canManage={atLeast(doc.access, "edit")}
+            canAsk={claudeReady()}
+            people={people
+              .filter((person) => person.userId !== actor.userId)
+              .map((person) => person.name)}
             actions={documentActions}
           />
         ) : (
@@ -83,7 +91,7 @@ export default async function DocumentPage({
             canRead={canRead}
             documentId={id}
             version={version}
-            marks={marks}
+            marks={marks.filter(isPageMark)}
             canComment={atLeast(doc.access, "comment")}
             canManage={atLeast(doc.access, "edit")}
             canAsk={claudeReady()}
