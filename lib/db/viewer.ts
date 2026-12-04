@@ -10,7 +10,12 @@ import {
   uuid,
 } from "drizzle-orm/pg-core"
 
-import type { ArticleStatus, Block } from "@/lib/article/types"
+import type {
+  ArticleStatus,
+  Block,
+  Glossary,
+  TranslationStatus,
+} from "@/lib/article/types"
 import { user } from "@/lib/db/auth-schema"
 
 // A document is what members open and comment on; its file changes over
@@ -237,6 +242,12 @@ export const articles = pgTable("articles", {
   blocks: jsonb().$type<Block[]>(),
   /** Why it failed, in Chinese, for the reader. */
   error: text(),
+  /** Chinese of each block that has words, by block id, written section
+   * by section as Claude translates them. */
+  translations: jsonb().$type<Record<string, string>>(),
+  /** The paper's terms and the one Chinese name each gets everywhere. */
+  glossary: jsonb().$type<Glossary>(),
+  translationStatus: text().$type<TranslationStatus>(),
   startedBy: uuid().references(() => user.id, { onDelete: "set null" }),
   createdAt: timestamp({ withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp({ withTimezone: true }).defaultNow().notNull(),
