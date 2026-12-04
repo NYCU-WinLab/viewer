@@ -331,7 +331,14 @@ export const deleteDocument = defineAction({
   input: z.object({ id }),
   run: async (actor, { id }) => {
     await requireAccess(actor, id, "owner")
-    await db.delete(documents).where(eq(documents.id, id))
+    // An article build uploading figures holds this lock; wait for it, so
+    // its files are in the folder before the folder goes.
+    await db.transaction(async (tx) => {
+      await tx.execute(
+        sql`select pg_advisory_xact_lock(hashtext(${"document:" + id}))`
+      )
+      await tx.delete(documents).where(eq(documents.id, id))
+    })
     await deleteDocumentFiles(id)
     return { id }
   },

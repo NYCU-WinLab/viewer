@@ -174,3 +174,10 @@ test("a sentence that starts with Figures 1-3 is not a caption", () => {
   expect(captionKey("Fig. 1. Setup.")).toBe("fig:1")
   expect(captionKey("Fig. 2:Setup.")).toBe("fig:2")
 })
+
+test("a page with a huge run of table rows parses fast", () => {
+  const markdown = `<table>${"<tr><td>a</td></tr>".repeat(50_000)}`
+  const started = performance.now()
+  parseArticle([{ index: 0, markdown }], "v1-fig")
+  expect(performance.now() - started).toBeLessThan(1000)
+})

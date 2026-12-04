@@ -27,6 +27,10 @@ import {
 } from "@/lib/ocr"
 import { pdfPages } from "@/lib/pdf"
 
+/** Longest wait for one Nextcloud request of the build, so a hung server
+ * cannot hold the article past its lease. */
+const NEXTCLOUD_TIMEOUT_MS = 60_000
+
 const id = z.uuid("文件 id 格式不對").transform((value) => value.toLowerCase())
 const target = z.object({ id, version: z.number().int().positive() })
 
@@ -302,8 +306,24 @@ function build(run: {
     const { blocks, images } = parseArticle(pages, figurePrefix(run.version))
     if (!blocks.length) throw new Error("這份 PDF 讀不出文字")
     // Still ours, and the document still there, right before writing files.
+    // The document's lock is held while the figures upload, so a delete
+    // waits for them and then removes them with the folder; and a delete
+    // that came first has taken the row, which ends this run.
     await save({}, false)
-    if (images.length) await putDocumentFiles(run.id, images)
+    if (images.length)
+      await db.transaction(async (tx) => {
+        await tx.execute(
+          sql`select pg_advisory_xact_lock(hashtext(${"document:" + run.id}))`
+        )
+        const [held] = await tx
+          .select({ versionId: articles.versionId })
+          .from(articles)
+          .where(
+            and(eq(articles.versionId, versionId), eq(articles.worker, worker))
+          )
+        if (!held) throw new Lost()
+        await putDocumentFiles(run.id, images, NEXTCLOUD_TIMEOUT_MS)
+      })
     // The run keeps the article to translate it, when Claude is set up.
     const translating = claudeReady()
     await save({
@@ -348,7 +368,11 @@ async function jobOf(
 ): Promise<string> {
   if (record) return record
   if (!run.mayResend) throw new Error("轉換中斷了，請再試一次")
-  const file = await getDocumentFile(run.id, pdfFile(run.version))
+  const file = await getDocumentFile(
+    run.id,
+    pdfFile(run.version),
+    NEXTCLOUD_TIMEOUT_MS
+  )
   if (!file) throw new Error("找不到 PDF 檔")
   const pdf = new Uint8Array(await file.arrayBuffer())
   if (pdf.byteLength > MAX_OCR_BYTES)

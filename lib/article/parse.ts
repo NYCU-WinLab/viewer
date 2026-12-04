@@ -147,6 +147,11 @@ function chunks(markdown: string, page: number): Raw[] {
   return out
 }
 
+/** The longest chunk of one page read as text or a table. The tag
+ * patterns below slow down on a long run of tags, and no real paragraph
+ * or table is this long. */
+const MAX_CHUNK = 50_000
+
 function classify(text: string, page: number): Raw[] {
   const images = [
     ...text.matchAll(/!\[[^\]]*\]\((data:image\/[a-z]+;base64,[^)\s]+)\)/g),
@@ -160,6 +165,7 @@ function classify(text: string, page: number): Raw[] {
     if (rest) out.push(...classify(rest, page))
     return out
   }
+  if (text.length > MAX_CHUNK) text = text.slice(0, MAX_CHUNK)
   if (/<table[\s>]/i.test(text))
     return [{ kind: "table", page, table: htmlTable(text) }]
   if (
