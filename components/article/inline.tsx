@@ -29,6 +29,9 @@ export function Tex({ tex, display }: { tex: string; display?: boolean }) {
         displayMode: display,
         throwOnError: true,
         trust: false,
+        // OCR text is untrusted: no huge rules or spaces, no macro bombs.
+        maxSize: 10,
+        maxExpand: 1000,
         strict: "ignore",
         output: "htmlAndMathml",
       })
@@ -49,7 +52,7 @@ export function Tex({ tex, display }: { tex: string; display?: boolean }) {
 // <sub>, citations ([3], [6, 3], [2]-[4]) and mentions of figures and
 // tables. Everything else is plain text; nothing is read as HTML.
 const token =
-  /\$([^$]+?)\$|\*\*(.+?)\*\*|\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)|<(sup|sub)>(.*?)<\/\5>|\[(\d+(?:\s*[,\u2013-]\s*\d+)*)\]|\b((?:fig(?:ure)?s?\.?|tables?)\s*(?:[IVXLC]+|\d+))/gi
+  /\$([^$]+?)\$|\*\*(.+?)\*\*|\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)|<(sup|sub)>(.*?)<\/\5>|\[(\d+(?:\s*[,\u2013-]\s*\d+)*)\]|\b((?:fig(?:ure)?s?\.?|tables?)\s*(?:[IVXLC]+|\d+))\b/gi
 
 const romanValue = (text: string) => {
   const values: Record<string, number> = { I: 1, V: 5, X: 10, L: 50, C: 100 }
@@ -62,15 +65,22 @@ const romanValue = (text: string) => {
   return total
 }
 
+/** A reference number: a whole number a reference list could hold. */
+const isNumber = (n: number) => Number.isInteger(n) && n > 0 && n < 100_000
+
 function citationNumbers(text: string) {
   const out: number[] = []
   for (const part of text.split(",")) {
-    const range = part.split(/[\u2013-]/).map((n) => Number(n.trim()))
-    if (range.length === 2 && range[1] > range[0] && range[1] - range[0] < 30)
-      for (let n = range[0]; n <= range[1]; n++) out.push(n)
-    else out.push(range[0])
+    const [from, to, ...rest] = part
+      .split(/[\u2013-]/)
+      .map((n) => Number(n.trim()))
+    if (!isNumber(from)) continue
+    const span = isNumber(to) && !rest.length ? to - from : 0
+    // A long or backward range is likelier an OCR slip: keep its start.
+    if (span <= 0 || span >= 30) out.push(from)
+    else for (let k = 0; k <= span; k++) out.push(from + k)
   }
-  return out.filter((n) => Number.isInteger(n) && n > 0)
+  return out
 }
 
 const unescape = (text: string) => text.replace(/\\([_*#$&%{}[\]])/g, "$1")
@@ -78,9 +88,12 @@ const unescape = (text: string) => text.replace(/\\([_*#$&%{}[\]])/g, "$1")
 export function Inline({
   text,
   lookup,
+  plain,
 }: {
   text: string
   lookup?: Lookup
+  /** Inside a link: links, citations and mentions stay plain text. */
+  plain?: boolean
 }): React.ReactNode {
   const parts: React.ReactNode[] = []
   let last = 0
@@ -94,9 +107,10 @@ export function Inline({
     else if (match[2] !== undefined)
       parts.push(
         <strong key={k} className="font-medium">
-          <Inline text={match[2]} lookup={lookup} />
+          <Inline text={match[2]} lookup={lookup} plain={plain} />
         </strong>
       )
+    else if (match[4] !== undefined && plain) parts.push(unescape(match[3]))
     else if (match[4] !== undefined)
       parts.push(
         <a
@@ -114,7 +128,9 @@ export function Inline({
       parts.push(<Tag key={k}>{unescape(match[6])}</Tag>)
     } else if (match[7] !== undefined) {
       const numbers = citationNumbers(match[7])
-      const found = numbers.filter((n) => lookup?.references.has(n))
+      const found = plain
+        ? []
+        : numbers.filter((n) => lookup?.references.has(n))
       parts.push(
         found.length ? (
           <Citation key={k} label={match[0]} numbers={found} lookup={lookup!} />
@@ -124,11 +140,14 @@ export function Inline({
       )
     } else if (match[8] !== undefined) {
       const words = match[8].match(/^(\D+?)\s*([IVXLC]+|\d+)$/i)
-      const number = words
-        ? /^\d+$/.test(words[2])
+      // Roman numerals count only in capitals: "figure i" is not Fig. 1.
+      const number = !words
+        ? 0
+        : /^\d+$/.test(words[2])
           ? Number(words[2])
-          : romanValue(words[2])
-        : 0
+          : /^[IVXLC]+$/.test(words[2])
+            ? romanValue(words[2])
+            : 0
       const figure = lookup?.figures.get(
         `${/^t/i.test(match[8]) ? "tab" : "fig"}:${number}`
       )

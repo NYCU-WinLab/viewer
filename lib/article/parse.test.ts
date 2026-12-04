@@ -136,3 +136,40 @@ test("captions read Fig., Figure and TABLE", () => {
   expect(captionKey("TABLE III: Delays")).toBe("tab:3")
   expect(captionKey("Figures show that")).toBeNull()
 })
+
+test("an equation over several lines keeps its first and last lines", () => {
+  const { blocks } = parseArticle(
+    [{ index: 0, markdown: "$$a + b\n= c$$\n\nThe rest follows." }],
+    "v1-fig"
+  )
+  expect(blocks.map((b) => b.kind)).toEqual(["equation", "paragraph"])
+  expect(blocks[0]).toMatchObject({ tex: "a + b\n= c" })
+})
+
+test("math with < and > is not read as HTML", () => {
+  const { blocks } = parseArticle(
+    [
+      {
+        index: 0,
+        markdown: "If $x < y$ and $z > w$, the bound <b>holds</b>.",
+      },
+    ],
+    "v1-fig"
+  )
+  expect(blocks[0]).toMatchObject({
+    text: "If $x < y$ and $z > w$, the bound holds.",
+  })
+})
+
+test("ordinary words after figure and table are not mentions", () => {
+  expect(mentionsOf("This figure is clear; the table includes all.")).toEqual(
+    []
+  )
+  expect(mentionsOf("FIGURE IS NOT A NUMBER")).toEqual([])
+})
+
+test("a sentence that starts with Figures 1-3 is not a caption", () => {
+  expect(captionKey("Figures 1-3 show the latency.")).toBeNull()
+  expect(captionKey("Fig. 1.5 illustrates the setup.")).toBeNull()
+  expect(captionKey("Fig. 1. Setup.")).toBe("fig:1")
+})

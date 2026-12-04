@@ -17,6 +17,7 @@ export async function GET(
   if (
     !/^[0-9a-f-]{36}$/.test(id) ||
     !Number.isInteger(number) ||
+    number < 1 ||
     !file ||
     Number(file[1]) !== number
   )

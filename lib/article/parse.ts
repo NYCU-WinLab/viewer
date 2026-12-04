@@ -33,7 +33,7 @@ export function numberOf(text: string) {
 }
 
 const caption =
-  /^(?:\*\*)?(fig(?:ure)?s?\.?|table)\s*([IVXLC]+|\d+)\s*(?:\*\*)?\s*[:.|\u2014-]/i
+  /^(?:\*\*)?(fig(?:ure)?s?\.?|table)\s*([IVXLC]+|\d+)\s*(?:\*\*)?\s*[:.|\u2014-](?:\s|\*|$)/i
 
 /** "fig:2" for a caption that starts "Fig. 2:", "tab:4" for "TABLE IV.". */
 export function captionKey(text: string) {
@@ -49,7 +49,7 @@ export function captionKey(text: string) {
 export function mentionsOf(text: string) {
   const found: string[] = []
   const pattern =
-    /\b(fig(?:ure)?s?\.?|tables?)\s*((?:[IVXLC]+|\d+)(?:\s*\([a-z]\))?(?:\s*(?:,|and|&|-|\u2013|to)\s*(?:[IVXLC]+|\d+)(?:\s*\([a-z]\))?)*)/gi
+    /\b(fig(?:ure)?s?\.?|tables?)\s*((?:[IVXLC]+|\d+)\b(?:\s*\([a-z]\))?(?:\s*(?:,|and|&|-|\u2013|to)\s*(?:[IVXLC]+|\d+)\b(?:\s*\([a-z]\))?)*)/gi
   for (const match of text.matchAll(pattern)) {
     const kind = /^t/i.test(match[1]) ? "tab" : "fig"
     const numbers = match[2].match(/[IVXLC]+|\d+/g) ?? []
@@ -109,21 +109,35 @@ function chunks(markdown: string, page: number): Raw[] {
     if (fence) {
       flush()
       const close = fence[1]
-      const body: string[] = [line.replace(/^\s*(```|\$\$)[^\n]*/, "")]
-      // "$$ x $$" on one line closes itself.
-      const rest = line.trim().slice(close.length)
-      if (close === "$$" && rest.endsWith("$$")) {
-        out.push({ kind: "equation", page, tex: rest.slice(0, -2).trim() })
+      // After ``` comes the language, which is dropped; after $$ comes the
+      // equation's first line, which is kept.
+      const first = line.replace(/^\s*(```|\$\$)/, "")
+      const body: string[] = close === "$$" ? [] : [""]
+      let end = close === "$$" ? first.indexOf("$$") : -1
+      if (end >= 0) {
+        // "$$ x $$" on one line closes itself.
+        out.push({ kind: "equation", page, tex: first.slice(0, end).trim() })
+        const after = first.slice(end + 2).trim()
+        if (after) buffer.push(after)
         continue
       }
+      if (close === "$$") body.push(first)
       i++
-      while (i < lines.length && !lines[i].trim().startsWith(close)) {
+      for (; i < lines.length; i++) {
+        end = close === "$$" ? lines[i].indexOf("$$") : -1
+        if (close === "```" ? lines[i].trim().startsWith(close) : end >= 0)
+          break
         body.push(lines[i])
-        i++
+      }
+      let after = ""
+      if (end >= 0) {
+        body.push(lines[i].slice(0, end))
+        after = lines[i].slice(end + 2).trim()
       }
       const content = body.join("\n").replace(/^\n+|\s+$/g, "")
       if (close === "```") out.push({ kind: "code", page, code: content })
       else out.push({ kind: "equation", page, tex: content.trim() })
+      if (after) buffer.push(after)
       continue
     }
     if (!line.trim()) flush()
@@ -164,9 +178,20 @@ function classify(text: string, page: number): Raw[] {
 }
 
 /** Keeps <sup> and <sub>, which carry meaning; drops every other tag. */
+/** Drops HTML tags but sup and sub; inline $math$ is left as it is, so
+ * "$x < y$ and $z > w$" stays. */
 function stripTags(text: string) {
   return text
-    .replace(/<(?!\/?(?:sup|sub)>)[^>]+>/g, "")
+    .split(/(\$[^$]+\$)/)
+    .map((part, i) =>
+      i % 2
+        ? part
+        : part.replace(
+            /<(?!\/?(?:sup|sub)>)\/?[a-z][a-z0-9-]*(?:\s[^<>]*)?\/?>/gi,
+            ""
+          )
+    )
+    .join("")
     .replace(/&nbsp;/g, " ")
     .trim()
 }

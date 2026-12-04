@@ -224,9 +224,15 @@ export const articles = pgTable("articles", {
     .primaryKey()
     .references(() => documentVersions.id, { onDelete: "cascade" }),
   status: text().$type<ArticleStatus>().notNull(),
-  /** The OCR job while it runs, so a restarted server waits for the same
-   * job instead of sending the paper again. */
+  /** The OCR job until its result is stored, so a restarted server waits
+   * for the same job instead of sending the paper again. While the paper
+   * is on its way it reads `sending:<unix seconds>:<pages>`, so a server
+   * that lost the answer finds the job in the service's list. */
   ocrJob: text(),
+  /** The run that holds this article while it reads: only it writes, and
+   * it touches updatedAt as it goes. Another run takes over only after
+   * updatedAt has gone quiet. */
+  worker: uuid(),
   /** Pages read so far and in all, while it runs. */
   pagesDone: integer().notNull().default(0),
   pages: integer().notNull().default(0),

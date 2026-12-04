@@ -214,7 +214,7 @@ function Outline({ headings }: { headings: Heading[] }) {
               heading.level - top >= 2 && "pl-9"
             )}
           >
-            <Inline text={heading.text} />
+            <Inline text={heading.text} plain />
           </a>
         </li>
       ))}

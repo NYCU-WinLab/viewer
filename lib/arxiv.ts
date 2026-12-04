@@ -23,14 +23,14 @@ export function arxivId(input: string): string | null {
 export async function fetchArxiv(id: string, maxBytes: number) {
   const [pdf, title] = await Promise.all([
     get(`https://${host}/pdf/${id}`, maxBytes),
-    get(
-      `https://export.${host}/api/query?id_list=${encodeURIComponent(id)}`,
-      1e6
-    )
+    get(`https://${host}/abs/${id}`, 2e6)
       .then((body) => {
-        const feed = new TextDecoder().decode(body)
-        const entry = feed.split("<entry>")[1] ?? ""
-        return (entry.match(/<title>([\s\S]*?)<\/title>/)?.[1] ?? "")
+        const page = new TextDecoder().decode(body)
+        return (
+          page.match(
+            /<meta\s+name="citation_title"\s+content="([^"]*)"/
+          )?.[1] ?? ""
+        )
           .replace(/\s+/g, " ")
           .replace(/&amp;/g, "&")
           .replace(/&lt;/g, "<")
@@ -44,14 +44,12 @@ export async function fetchArxiv(id: string, maxBytes: number) {
   return { pdf, title: title || id }
 }
 
-/** GETs a URL on arXiv, following redirects only within arXiv. */
+/** GETs a URL on arxiv.org, following redirects only within it, and stops
+ * reading as soon as the body passes maxBytes. */
 async function get(url: string, maxBytes: number) {
   for (let hop = 0; hop < 4; hop++) {
     const target = new URL(url)
-    if (
-      target.protocol !== "https:" ||
-      (target.hostname !== host && !target.hostname.endsWith(`.${host}`))
-    )
+    if (target.protocol !== "https:" || target.host !== host)
       throw new Error("arXiv 轉到別的網站")
     const response = await fetch(target, {
       redirect: "manual",
@@ -66,10 +64,23 @@ async function get(url: string, maxBytes: number) {
     if (response.status === 404) throw new Error("arXiv 上找不到這篇論文")
     if (!response.ok) throw new Error(`arXiv 回應 ${response.status}`)
     const length = Number(response.headers.get("content-length") ?? 0)
-    if (length > maxBytes) throw new Error("檔案太大")
-    const body = new Uint8Array(await response.arrayBuffer())
-    if (body.byteLength > maxBytes) throw new Error("檔案太大")
-    return body
+    if (length > maxBytes || !response.body) {
+      await response.body?.cancel()
+      throw new Error("檔案太大")
+    }
+    const reader = response.body.getReader()
+    const chunks: Uint8Array[] = []
+    let size = 0
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) return Buffer.concat(chunks)
+      size += value.byteLength
+      if (size > maxBytes) {
+        await reader.cancel()
+        throw new Error("檔案太大")
+      }
+      chunks.push(value)
+    }
   }
   throw new Error("arXiv 轉址太多次")
 }
