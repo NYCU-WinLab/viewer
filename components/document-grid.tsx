@@ -134,7 +134,7 @@ export function DocumentGrid({ documents }: { documents: GridDocument[] }) {
               >
                 <div
                   className={cn(
-                    "relative aspect-4/3 overflow-hidden rounded-control bg-muted",
+                    "relative overflow-hidden rounded-control bg-muted",
                     on && "outline-2 -outline-offset-2 outline-primary"
                   )}
                 >
@@ -144,7 +144,7 @@ export function DocumentGrid({ documents }: { documents: GridDocument[] }) {
                     alt=""
                     loading="lazy"
                     draggable={false}
-                    className="size-full object-contain"
+                    className="block h-auto w-full"
                   />
                   {on && (
                     <span className="absolute top-1 left-1 flex size-6 items-center justify-center rounded-full bg-primary text-primary-foreground">
