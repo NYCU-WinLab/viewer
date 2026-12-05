@@ -150,30 +150,20 @@ function ArxivImport({
 }
 
 // Upload: a new document, opened once it is stored. A link in the top
-// right corner by default; a button in a page header with variant="button".
-export function UploadButton({
-  variant = "corner",
-}: {
-  variant?: "corner" | "button"
-}) {
+// right corner.
+export function UploadButton() {
   const router = useRouter()
   const [open, setOpen] = React.useState(false)
   return (
     <>
-      {variant === "button" ? (
-        <Button onClick={() => setOpen(true)}>上傳</Button>
-      ) : (
-        <>
-          <span aria-hidden className="hidden h-4 w-px bg-border md:block" />
-          <button
-            type="button"
-            className={cornerLinkClassName}
-            onClick={() => setOpen(true)}
-          >
-            上傳
-          </button>
-        </>
-      )}
+      <span aria-hidden className="hidden h-4 w-px bg-border md:block" />
+      <button
+        type="button"
+        className={cornerLinkClassName}
+        onClick={() => setOpen(true)}
+      >
+        上傳
+      </button>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent size="wide">
           <DialogHeader>

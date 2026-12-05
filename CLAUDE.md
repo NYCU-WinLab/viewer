@@ -23,8 +23,9 @@ viewer.winlab.tw: lab members read PDF, Word and PowerPoint documents together, 
 - **Presence is not data.** Who has a document open and their cursors live in memory in `lib/presence.ts` (one server process), streamed by `/api/presence/<id>` after `get_document` checks access; nothing is stored, so it is not an action.
 - **MCP lives at `/mcp`**; discovery is under `/.well-known/` at the site root.
 - **Design** comes from ui.winlab.tw (`bunx shadcn@latest add @winlab/<item>`); its DESIGN.md is the rulebook and `bun run tokens:check` enforces the token part.
+- **Never edit a copied registry component here.** Change it in NYCU-WinLab/ui, then `bunx shadcn add @winlab/<item> --overwrite`; `bun run registry:check` fails CI when a copy is stale or edited (its list of blocks is in `scripts/check-registry.ts`).
 - **Observability**: actions run in a span (`action <name>`, with `via` web or mcp); send ids and counts, never member content.
 
 ## Verify
 
-`bun run typecheck && bun run lint && bun run format:check && bun run tokens:check && bun run actions:check && bun run build`. Build and run on the sandbox, not the MacBook (`~/p/NYCU-WinLab/viewer/kit/README.md`).
+`bun run typecheck && bun run lint && bun run format:check && bun run tokens:check && bun run registry:check && bun run actions:check && bun run build`. Build and run on the sandbox, not the MacBook (`~/p/NYCU-WinLab/viewer/kit/README.md`).
