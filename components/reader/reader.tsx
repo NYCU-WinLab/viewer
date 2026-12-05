@@ -762,10 +762,7 @@ export function Reader({
                 </Tooltip>
               )
             })}
-            <span
-              aria-hidden
-              className="mx-1 h-6 w-px shrink-0 bg-border max-sm:hidden"
-            />
+            <span aria-hidden className="mx-1 h-6 w-px shrink-0 bg-border" />
             <Tooltip>
               <TooltipTrigger
                 render={

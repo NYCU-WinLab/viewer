@@ -75,6 +75,8 @@ function AppShell({
   /** Last in the top right: { label: "登入", href: "/sign-in" } signed out;
    * signed in, the member's name linking to their page, or opening `menu`. */
   account?: NavItem | AccountMenu
+  /** A corner set to false stays empty; with both bottom corners false
+   * the bottom edge has no band either, for an app whose own bar owns it. */
   corners?: Partial<
     Record<
       "topLeft" | "topRight" | "bottomLeft" | "bottomRight",
@@ -91,17 +93,25 @@ function AppShell({
   const isCurrent = (href: string) =>
     href === "/" ? pathname === "/" : pathname.startsWith(href)
 
+  const bottomOff =
+    corners?.bottomLeft === false && corners?.bottomRight === false
+
   return (
     <TooltipProvider>
-      {/* Content scrolling under the corners fades into frosted glass. */}
+      {/* Content scrolling under the corners fades into frosted glass. The
+        bands carry the page's color: iOS Safari tints its own bars from a
+        fixed element at the screen's edge, and a transparent one turns
+        them black. */}
       <div
         aria-hidden
-        className="pointer-events-none fixed inset-x-0 top-0 z-40 h-16 mask-b-from-0% backdrop-blur-md"
+        className="pointer-events-none fixed inset-x-0 top-0 z-40 h-16 bg-background mask-b-from-0% backdrop-blur-md"
       />
-      <div
-        aria-hidden
-        className="pointer-events-none fixed inset-x-0 bottom-0 z-40 h-16 mask-t-from-0% backdrop-blur-md"
-      />
+      {!bottomOff && (
+        <div
+          aria-hidden
+          className="pointer-events-none fixed inset-x-0 bottom-0 z-40 h-16 bg-background mask-t-from-0% backdrop-blur-md"
+        />
+      )}
 
       <header
         data-slot="corner-top-left"
@@ -148,22 +158,26 @@ function AppShell({
         )}
       </div>
 
-      <div className="fixed bottom-4 left-4 z-50 flex items-center gap-4">
-        {corners?.bottomLeft ?? <BuildVersion build={build} />}
-      </div>
+      {corners?.bottomLeft !== false && (
+        <div className="fixed bottom-4 left-4 z-50 flex items-center gap-4">
+          {corners?.bottomLeft ?? <BuildVersion build={build} />}
+        </div>
+      )}
 
-      <div className="fixed right-4 bottom-4 z-50 flex items-center gap-4">
-        {corners?.bottomRight ?? (
-          <CornerTip tip="NYCU WinLab" corner="bottom-right">
-            <span
-              tabIndex={0}
-              className={cn(cornerLinkClassName, "cursor-default")}
-            >
-              © {new Date().getFullYear()}
-            </span>
-          </CornerTip>
-        )}
-      </div>
+      {corners?.bottomRight !== false && (
+        <div className="fixed right-4 bottom-4 z-50 flex items-center gap-4">
+          {corners?.bottomRight ?? (
+            <CornerTip tip="NYCU WinLab" corner="bottom-right">
+              <span
+                tabIndex={0}
+                className={cn(cornerLinkClassName, "cursor-default")}
+              >
+                © {new Date().getFullYear()}
+              </span>
+            </CornerTip>
+          )}
+        </div>
+      )}
 
       {layout === "spotlight" ? (
         <main className="flex min-h-svh w-full items-center justify-center px-6 py-24">
