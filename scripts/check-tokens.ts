@@ -65,6 +65,15 @@ const pagePatterns = [
     regex: /(?<![-\w])border(?:-[xy])?(?![-\w])/g,
   },
 ]
+// rounded-surface is the radius of an overlay with p-6 around controls
+// (ui.winlab.tw DESIGN.md, Corners); anything inside one, or on a page, is
+// a control, a menu or a pill.
+const surfaces = ["dialog.tsx", "alert-dialog.tsx", "sonner.tsx"]
+const surfacePattern = {
+  name: "rounded-surface outside an overlay (use rounded-control)",
+  regex: /\brounded-surface\b/g,
+}
+
 // Pages under app/ may not draw layer 2; components and the libraries
 // installed from ui.winlab.tw (lib/field.ts) may.
 const pageRoot = "app"
@@ -85,7 +94,13 @@ for (const root of roots) {
     if (path === join("app", "globals.css")) continue
     const lines = (await readFile(path, "utf8")).split("\n")
     const isComponent = !path.startsWith(pageRoot)
-    const rules = isComponent ? patterns : [...patterns, ...pagePatterns]
+    const rules = [
+      ...patterns,
+      ...(isComponent ? [] : pagePatterns),
+      ...(surfaces.some((name) => path.endsWith(`/${name}`))
+        ? []
+        : [surfacePattern]),
+    ]
     lines.forEach((line, index) => {
       for (const { name, regex } of rules) {
         for (const match of line.matchAll(regex)) {

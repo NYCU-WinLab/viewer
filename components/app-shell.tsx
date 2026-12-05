@@ -34,7 +34,6 @@ type NavItem = { label: string; href: string; tip: string; current?: boolean }
 // Signed in, the account can open a menu instead of a page: the member's
 // name, then items such as 登出 (DropdownMenuItem children).
 type AccountMenu = { label: string; tip: string; menu: React.ReactNode }
-
 // The build running: the short commit, the build time and the CD run.
 type Build = { sha?: string; time?: string; url?: string }
 

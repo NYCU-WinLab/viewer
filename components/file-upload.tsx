@@ -148,7 +148,7 @@ function FileUpload({
           setDragging(false)
           add(Array.from(event.dataTransfer.files))
         }}
-        className="flex cursor-pointer flex-col items-center gap-2 rounded-surface border border-dashed border-input p-6 text-center transition-colors duration-state hover:bg-muted/50 has-[input:focus-visible]:border-ring has-[input:focus-visible]:ring-3 has-[input:focus-visible]:ring-ring/50 data-dragging:border-ring data-dragging:bg-muted data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:size-4"
+        className="flex cursor-pointer flex-col items-center gap-2 rounded-control border border-dashed border-input p-6 text-center transition-colors duration-state hover:bg-muted/50 has-[input:focus-visible]:border-ring has-[input:focus-visible]:ring-3 has-[input:focus-visible]:ring-ring/50 data-dragging:border-ring data-dragging:bg-muted data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:size-4"
       >
         <UploadIcon className="text-muted-foreground" />
         <span className="font-medium">
