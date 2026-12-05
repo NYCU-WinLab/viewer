@@ -6,6 +6,7 @@ import { drizzleAdapter } from "better-auth/adapters/drizzle"
 import { nextCookies } from "better-auth/next-js"
 import { genericOAuth, jwt } from "better-auth/plugins"
 
+import { memberSignIn } from "@/lib/auth/member-sign-in"
 import { db } from "@/lib/db"
 import * as schema from "@/lib/db/schema"
 
@@ -83,6 +84,8 @@ export const auth = betterAuth({
       allowUnauthenticatedClientRegistration: true,
     }),
     cimd({ fetchClientMetadataResource, metadataProfile: "mcp-2026-07-28" }),
+    // Before nextCookies, which hands every cookie set so far to Next.
+    memberSignIn(),
     nextCookies(),
   ],
 })
