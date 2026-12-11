@@ -152,6 +152,8 @@ export const getDocument = defineAction({
       .from(documents)
       .innerJoin(user, eq(user.id, documents.ownerId))
       .where(eq(documents.id, id))
+    // Still converting its first upload: no version yet, so not visible.
+    if (!doc || doc.latestVersion === 0) return null
     const versions = await db
       .select({
         id: documentVersions.id,
