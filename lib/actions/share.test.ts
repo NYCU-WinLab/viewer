@@ -171,3 +171,14 @@ test.skipIf(!url)(
     }
   }
 )
+
+test.skipIf(!url)(
+  "get_document hides a document that has no version yet",
+  async () => {
+    await freshDocument()
+    const owner = { userId: ownerId, via: "mcp" as const }
+    expect(
+      await documents.getDocument.run(owner, { id: documentId })
+    ).toBeNull()
+  }
+)
