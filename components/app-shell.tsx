@@ -37,6 +37,13 @@ type AccountMenu = { label: string; tip: string; menu: React.ReactNode }
 // The build running: the short commit, the build time and the CD run.
 type Build = { sha?: string; time?: string; url?: string }
 
+// The copyright year, read once when the module loads. Reading the clock
+// while rendering fails the prerender of an app with cacheComponents on (the
+// create-next-app default since 16.5). A prerendered page keeps its build
+// year until the next build; suppressHydrationWarning on the span covers a
+// page built in one year and opened in the next.
+const COPYRIGHT_YEAR = new Date().getFullYear()
+
 // The chrome of every WinLab app is its four corners. By default each corner
 // has one job, filled from the props below; an app that needs something else
 // in a corner passes it in `corners`, built from CornerLink and CornerTip so
@@ -171,8 +178,9 @@ function AppShell({
               <span
                 tabIndex={0}
                 className={cn(cornerLinkClassName, "cursor-default")}
+                suppressHydrationWarning
               >
-                © {new Date().getFullYear()}
+                © {COPYRIGHT_YEAR}
               </span>
             </CornerTip>
           )}
