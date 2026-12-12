@@ -39,6 +39,15 @@ import {
   syncNextcloudVersion,
   unlinkNextcloud,
 } from "@/lib/actions/nextcloud"
+import {
+  downloadNextcloudFile,
+  extractNextcloudText,
+  readNextcloudText,
+  searchNextcloudFiles,
+  setNextcloudAgentAccess,
+  statNextcloudFile,
+  takeNextcloudDownload,
+} from "@/lib/actions/nextcloud-files"
 import { translateText } from "@/lib/actions/translate"
 import { whoami } from "@/lib/actions/users"
 
@@ -83,4 +92,11 @@ export const actions: Action[] = [
   importNextcloudFile,
   checkNextcloudVersion,
   syncNextcloudVersion,
+  statNextcloudFile,
+  readNextcloudText,
+  extractNextcloudText,
+  downloadNextcloudFile,
+  searchNextcloudFiles,
+  setNextcloudAgentAccess,
+  takeNextcloudDownload,
 ]
