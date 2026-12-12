@@ -1,4 +1,5 @@
 import {
+  boolean,
   index,
   integer,
   jsonb,
@@ -263,3 +264,50 @@ export const articles = pgTable("articles", {
   createdAt: timestamp({ withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp({ withTimezone: true }).defaultNow().notNull(),
 })
+
+// Whether the member lets agents read their Nextcloud files through the
+// read-only tools (stat, read, extract, download, search, list all kinds).
+// Off until the member turns it on in the web UI; never changed over MCP.
+// folders, when not empty, are the only folders agents may read.
+export const nextcloudAgentAccess = pgTable("nextcloud_agent_access", {
+  userId: uuid()
+    .primaryKey()
+    .references(() => user.id, { onDelete: "cascade" }),
+  enabled: boolean().notNull().default(false),
+  folders: text().array().notNull().default([]),
+  updatedAt: timestamp({ withTimezone: true }).defaultNow().notNull(),
+})
+
+// A pending download of one Nextcloud file for an agent: a bearer secret
+// (only its hash is kept) that fetches that file once, for one member,
+// while its etag stays the same and before it expires.
+export const nextcloudDownloads = pgTable(
+  "nextcloud_downloads",
+  {
+    id: uuid().defaultRandom().primaryKey(),
+    secretHash: text().notNull().unique(),
+    userId: uuid()
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    fileId: text().notNull(),
+    etag: text().notNull(),
+    expiresAt: timestamp({ withTimezone: true }).notNull(),
+    usedAt: timestamp({ withTimezone: true }),
+    createdAt: timestamp({ withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index().on(table.expiresAt)]
+)
+
+// Calls of the agent read tools per member and minute, for the rate limit.
+// In Postgres because /mcp and the pages run separate module copies.
+export const nextcloudAgentCalls = pgTable(
+  "nextcloud_agent_calls",
+  {
+    userId: uuid()
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    minute: timestamp({ withTimezone: true }).notNull(),
+    calls: integer().notNull().default(0),
+  },
+  (table) => [primaryKey({ columns: [table.userId, table.minute] })]
+)

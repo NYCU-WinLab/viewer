@@ -9,8 +9,12 @@ import {
   importFromNextcloud,
   loadNextcloudFiles,
   loadNextcloudStatus,
+  setAgentAccess,
 } from "@/app/actions"
 import { Button } from "@/components/ui/button"
+import { Label } from "@/components/ui/label"
+import { Switch } from "@/components/ui/switch"
+import { Textarea } from "@/components/ui/textarea"
 import { cn } from "@/lib/utils"
 
 type Entry = {
@@ -49,11 +53,13 @@ export function NextcloudPicker({
   const [folder, setFolder] = React.useState("/")
   const [entries, setEntries] = React.useState<Entry[] | null>(null)
   const [busy, setBusy] = React.useState<string | null>(null)
+  const [agents, setAgents] = React.useState<AgentAccess | null>(null)
 
   React.useEffect(() => {
     loadNextcloudStatus().then((result) => {
       setAvailable(result.data?.available ?? false)
       setLinked(result.data?.linked ?? false)
+      setAgents(result.data?.agentAccess ?? null)
     })
   }, [])
 
@@ -174,6 +180,58 @@ export function NextcloudPicker({
           ))
         )}
       </ul>
+      {agents && <AgentAccessField value={agents} onChange={setAgents} />}
+    </div>
+  )
+}
+
+type AgentAccess = { enabled: boolean; folders: string[] }
+
+// The member's opt-in for their agents (Claude and others over MCP) to
+// read these files without importing them: off until turned on here, and
+// never from MCP. Folders, one per line, limit what agents read.
+function AgentAccessField({
+  value,
+  onChange,
+}: {
+  value: AgentAccess
+  onChange: (value: AgentAccess) => void
+}) {
+  const [folders, setFolders] = React.useState(value.folders.join("\n"))
+  const save = async (next: AgentAccess) => {
+    const result = await setAgentAccess(next)
+    if (!result.data) return toast.error(result.error ?? "設定失敗")
+    onChange(result.data)
+    setFolders(result.data.folders.join("\n"))
+  }
+  const parsed = () =>
+    folders
+      .split("\n")
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .map((line) => (line.startsWith("/") ? line : `/${line}`))
+  return (
+    <div className="flex flex-col gap-2 border-t pt-3">
+      <div className="flex items-center justify-between gap-3">
+        <Label htmlFor="nextcloud-agents">讓 agent 讀我的 Nextcloud</Label>
+        <Switch
+          id="nextcloud-agents"
+          checked={value.enabled}
+          onCheckedChange={(enabled) =>
+            save({ enabled, folders: enabled ? parsed() : value.folders })
+          }
+        />
+      </div>
+      {value.enabled && (
+        <Textarea
+          aria-label="agent 可讀的資料夾"
+          placeholder="全部資料夾；只給部分就一行寫一個，例如 /Lab/notes"
+          rows={2}
+          value={folders}
+          onChange={(event) => setFolders(event.target.value)}
+          onBlur={() => save({ enabled: true, folders: parsed() })}
+        />
+      )}
     </div>
   )
 }

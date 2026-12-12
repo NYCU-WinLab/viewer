@@ -41,3 +41,8 @@ export async function traced<T>(
     }
   })
 }
+
+/** Adds ids and counts to the span of the running action. */
+export function noteSpan(attributes: Record<string, string | number>) {
+  trace.getActiveSpan()?.setAttributes(attributes)
+}

@@ -3,6 +3,7 @@ import { z } from "zod"
 
 import { accessTo, requireAccess } from "@/lib/actions/access"
 import { defineAction } from "@/lib/actions/define"
+import { agentAccessOf, listForAgent } from "@/lib/actions/nextcloud-files"
 import { tokenOf } from "@/lib/actions/nextcloud-token"
 import {
   MAX_DOCUMENT_BYTES,
@@ -13,6 +14,7 @@ import { db } from "@/lib/db"
 import {
   documents,
   documentVersions,
+  nextcloudAgentAccess,
   nextcloudTokens,
   user,
 } from "@/lib/db/schema"
@@ -42,7 +44,7 @@ export const nextcloudStatus = defineAction({
   name: "nextcloud_status",
   title: "Nextcloud 連結狀態",
   description:
-    "Whether the member has linked their Nextcloud account (and which Nextcloud user it is), and whether the viewer can link one at all.",
+    "Whether the member has linked their Nextcloud account (and which Nextcloud user it is), whether the viewer can link one at all, and agentAccess: whether the member lets agents read their Nextcloud (the read-only tools stat_, read_, extract_, download_ and search_nextcloud_*) and the folders they may read (empty: all). Only the member changes agentAccess, in the web UI.",
   kind: "query",
   input: z.object({}),
   run: async (actor) => {
@@ -54,6 +56,7 @@ export const nextcloudStatus = defineAction({
       available: canLinkNextcloud(),
       linked: !!row,
       user: row?.user ?? null,
+      agentAccess: await agentAccessOf(actor.userId),
     }
   },
 })
@@ -92,13 +95,19 @@ export const unlinkNextcloud = defineAction({
   name: "unlink_nextcloud",
   title: "解除 Nextcloud 連結",
   description:
-    "Forgets the member's Nextcloud tokens. Documents already imported stay, with the same access.",
+    "Forgets the member's Nextcloud tokens and turns off agent reading. Documents already imported stay, with the same access.",
   kind: "mutation",
   input: z.object({}),
   run: async (actor) => {
-    await db
-      .delete(nextcloudTokens)
-      .where(eq(nextcloudTokens.userId, actor.userId))
+    await db.transaction(async (tx) => {
+      await tx
+        .delete(nextcloudTokens)
+        .where(eq(nextcloudTokens.userId, actor.userId))
+      // Linking again starts with agents off.
+      await tx
+        .delete(nextcloudAgentAccess)
+        .where(eq(nextcloudAgentAccess.userId, actor.userId))
+    })
     return { unlinked: true }
   },
 })
@@ -107,10 +116,14 @@ export const listNextcloudFiles = defineAction({
   name: "list_nextcloud_files",
   title: "Nextcloud 檔案",
   description:
-    'One folder of the member\'s own Nextcloud files ("/" is the top): its folders and the PDF, Word and PowerPoint files the viewer can import, with path, size and when each changed. Needs a linked Nextcloud account (nextcloud_status).',
+    'One folder of the member\'s own Nextcloud files ("/" is the top), with path, size, content type, fileId and when each changed. kinds "importable" (default): its folders and the PDF, Word and PowerPoint files the viewer can import. kinds "all": every folder and file agents may read, with readableAsText and extractable; this needs the member\'s opt-in "Let agents read my Nextcloud" (nextcloud_status) and hides folders outside the allowed ones and secret-looking names. Needs a linked Nextcloud account.',
   kind: "query",
-  input: z.object({ path: path.default("/") }),
+  input: z.object({
+    path: path.default("/"),
+    kinds: z.enum(["importable", "all"]).default("importable"),
+  }),
   run: async (actor, input) => {
+    if (input.kinds === "all") return listForAgent(actor, input.path)
     const token = await tokenOf(actor)
     const entries = await listMemberFolder(token, input.path)
     return entries.filter((entry) => entry.folder || KINDS.test(entry.name))

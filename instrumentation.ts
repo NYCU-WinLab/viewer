@@ -21,6 +21,11 @@ export async function register() {
   registerOTel({
     serviceName: process.env.OTEL_SERVICE_NAME ?? "viewer",
     spanProcessors: [],
+    // A WebDAV URL holds a member's file path (and the account's user
+    // name): those requests get no span. The action's span says what ran.
+    instrumentationConfig: {
+      fetch: { ignoreUrls: [/\/remote\.php\/dav\//] },
+    },
     traceExporter: new OTLPHttpJsonTraceExporter({
       url: `${endpoint}/v1/traces`,
       headers,

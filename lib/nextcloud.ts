@@ -222,6 +222,40 @@ function memberUrl(user: string, path: string) {
   return `${base}/remote.php/dav/files/${encodeURIComponent(user)}/${rest}`
 }
 
+/** The only methods a member's token may send. Nextcloud's OAuth tokens
+ * are not scoped, so the token itself could write: reading only is
+ * enforced here, and lib/nextcloud.test.ts fails when the token is used
+ * anywhere else. */
+export const MEMBER_METHODS = ["GET", "PROPFIND", "SEARCH"] as const
+export type MemberMethod = (typeof MEMBER_METHODS)[number]
+
+/** Every request made with a member's token goes through here. */
+export function memberFetch(
+  token: NextcloudToken,
+  method: MemberMethod,
+  url: string,
+  init: {
+    headers?: Record<string, string>
+    body?: string
+    signal?: AbortSignal
+  } = {}
+) {
+  if (!(MEMBER_METHODS as readonly string[]).includes(method))
+    throw new Error(`Nextcloud method not allowed: ${method}`)
+  if (!url.startsWith(`${oauth().base}/remote.php/dav/`))
+    throw new Error("Nextcloud URL not allowed")
+  return fetch(url, {
+    method,
+    body: init.body,
+    signal: init.signal ?? AbortSignal.timeout(15_000),
+    // A redirect could carry the token somewhere else.
+    redirect: "error",
+    // The URL holds the member's path: never a span (see instrumentation.ts).
+    opentelemetry: { ignore: true },
+    headers: { ...init.headers, authorization: `Bearer ${token.accessToken}` },
+  })
+}
+
 export type NextcloudEntry = {
   name: string
   path: string
@@ -231,6 +265,7 @@ export type NextcloudEntry = {
   type: string
   /** Nextcloud's id of the file, stable across renames and shares. */
   fileId: string
+  etag: string
 }
 
 const tag = (xml: string, name: string) =>
@@ -246,69 +281,149 @@ const unescapeXml = (text: string) =>
     .replace(/&apos;/g, "'")
     .replace(/&amp;/g, "&")
 
-const PROPS = `<?xml version="1.0"?><d:propfind xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns"><d:prop><d:resourcetype/><d:getcontentlength/><d:getlastmodified/><d:getcontenttype/><d:getetag/><oc:fileid/></d:prop></d:propfind>`
+const escapeXml = (text: string) =>
+  text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;")
+
+const PROP_LIST = `<d:resourcetype/><d:getcontentlength/><d:getlastmodified/><d:getcontenttype/><d:getetag/><oc:fileid/><oc:size/>`
+const PROPS = `<?xml version="1.0"?><d:propfind xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns"><d:prop>${PROP_LIST}</d:prop></d:propfind>`
+
+/** The entries of a multistatus answer, with paths relative to the
+ * member's files ("/" the top). Entries outside them are skipped. */
+function entriesOf(xml: string, user: string): NextcloudEntry[] {
+  const prefix = `/remote.php/dav/files/${user}`
+  const entries: NextcloudEntry[] = []
+  for (const block of xml.split(/<\/(?:\w+:)?response>/)) {
+    const raw = tag(block, "href")
+    if (!raw) continue
+    let href: string
+    try {
+      href = decodeURIComponent(unescapeXml(raw))
+    } catch {
+      continue
+    }
+    const at = href.indexOf(prefix)
+    if (at < 0) continue
+    const own = href.slice(at + prefix.length)
+    if (own && !own.startsWith("/")) continue
+    const clean = own.replace(/\/$/, "") || "/"
+    const folder = /<(?:\w+:)?collection\s*\/>/.test(tag(block, "resourcetype"))
+    entries.push({
+      name: clean === "/" ? "/" : (clean.split("/").pop() ?? clean),
+      path: clean,
+      folder,
+      // oc:size is a folder's total; getcontentlength only a file's.
+      size:
+        Number(tag(block, "getcontentlength")) ||
+        Number(tag(block, "size")) ||
+        0,
+      modified: lastModified(tag(block, "getlastmodified")),
+      type: folder ? "" : tag(block, "getcontenttype"),
+      fileId: tag(block, "fileid"),
+      etag: unescapeXml(tag(block, "getetag")).replace(/"/g, ""),
+    })
+  }
+  return entries
+}
+
+/** One file or folder of the member's by path, or null when they cannot
+ * reach it. */
+export async function memberStat(
+  token: NextcloudToken,
+  path: string
+): Promise<NextcloudEntry | null> {
+  const response = await memberFetch(
+    token,
+    "PROPFIND",
+    memberUrl(token.user, path),
+    {
+      headers: { depth: "0", "content-type": "application/xml" },
+      body: PROPS,
+    }
+  )
+  if (response.status === 401) throw new TokenRevoked("PROPFIND")
+  if (response.status === 404) return null
+  if (!response.ok) fail("PROPFIND", response)
+  return entriesOf(await response.text(), token.user)[0] ?? null
+}
 
 /** One file of the member's: its Nextcloud id and ETag, without the
  * content, to tell whether it changed since the last import. */
 export async function memberFileInfo(token: NextcloudToken, path: string) {
-  const response = await fetch(memberUrl(token.user, path), {
-    method: "PROPFIND",
-    headers: {
-      authorization: `Bearer ${token.accessToken}`,
-      depth: "0",
-      "content-type": "application/xml",
-    },
-    body: PROPS,
-    signal: AbortSignal.timeout(15_000),
-  })
-  if (response.status === 404) throw new Error("找不到這個檔案")
-  if (!response.ok) fail("PROPFIND", response)
-  const xml = await response.text()
-  if (/<(?:\w+:)?collection\s*\/>/.test(tag(xml, "resourcetype")))
-    throw new Error("這是資料夾，不是檔案")
-  const fileId = tag(xml, "fileid")
-  if (!/^\d+$/.test(fileId)) throw new Error("Nextcloud 沒有回傳檔案編號")
-  return {
-    fileId,
-    etag: unescapeXml(tag(xml, "getetag")).replace(/"/g, ""),
-    size: Number(tag(xml, "getcontentlength")) || 0,
-  }
+  const entry = await memberStat(token, path)
+  if (!entry) throw new Error("找不到這個檔案")
+  if (entry.folder) throw new Error("這是資料夾，不是檔案")
+  if (!/^\d+$/.test(entry.fileId)) throw new Error("Nextcloud 沒有回傳檔案編號")
+  return { fileId: entry.fileId, etag: entry.etag, size: entry.size }
+}
+
+/** A WebDAV SEARCH over the member's files under scope (their own files,
+ * shares and team folders), matching where. */
+async function memberSearch(
+  token: NextcloudToken,
+  scope: string,
+  where: string,
+  limit: number
+) {
+  const { base } = oauth()
+  const href = `/files/${encodeURIComponent(token.user)}/${memberPath(scope)}`
+  const response = await memberFetch(
+    token,
+    "SEARCH",
+    `${base}/remote.php/dav/`,
+    {
+      headers: { "content-type": "text/xml" },
+      body: `<?xml version="1.0"?><d:searchrequest xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns"><d:basicsearch><d:select><d:prop>${PROP_LIST}</d:prop></d:select><d:from><d:scope><d:href>${escapeXml(href)}</d:href><d:depth>infinity</d:depth></d:scope></d:from><d:where>${where}</d:where><d:orderby><d:order><d:prop><d:getlastmodified/></d:prop><d:descending/></d:order></d:orderby><d:limit><d:nresults>${limit}</d:nresults></d:limit></d:basicsearch></d:searchrequest>`,
+    }
+  )
+  if (response.status === 401) throw new TokenRevoked("SEARCH")
+  if (response.status === 404) return []
+  if (response.status !== 207) fail("SEARCH", response)
+  return entriesOf(await response.text(), token.user)
 }
 
 /** Where one of the member's files is now, found by its Nextcloud id
  * (renames and moves keep the id), with its ETag and size; null when the
  * member cannot reach it any more. One SEARCH covers the member's own
  * files, shares and team folders. */
-export async function memberFileById(token: NextcloudToken, fileId: string) {
+export async function memberFileById(
+  token: NextcloudToken,
+  fileId: string
+): Promise<NextcloudEntry | null> {
   if (!/^\d+$/.test(fileId)) return null
-  const { base } = oauth()
-  const scope = `/files/${encodeURIComponent(token.user)}`
-  const response = await fetch(`${base}/remote.php/dav/`, {
-    method: "SEARCH",
-    headers: {
-      authorization: `Bearer ${token.accessToken}`,
-      "content-type": "text/xml",
-    },
-    body: `<?xml version="1.0"?><d:searchrequest xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns"><d:basicsearch><d:select><d:prop><oc:fileid/><d:getetag/><d:getcontentlength/><d:getlastmodified/></d:prop></d:select><d:from><d:scope><d:href>${scope}</d:href><d:depth>infinity</d:depth></d:scope></d:from><d:where><d:eq><d:prop><oc:fileid/></d:prop><d:literal>${fileId}</d:literal></d:eq></d:where><d:orderby/></d:basicsearch></d:searchrequest>`,
-    signal: AbortSignal.timeout(15_000),
-  })
-  if (response.status === 401) throw new TokenRevoked("SEARCH")
-  if (response.status !== 207) fail("SEARCH", response)
-  const xml = await response.text()
-  const prefix = `/remote.php/dav/files/${token.user}/`
-  for (const part of xml.split(/<\/(?:\w+:)?response>/)) {
-    if (tag(part, "fileid") !== fileId) continue
-    const href = decodeURIComponent(unescapeXml(tag(part, "href")))
-    const at = href.indexOf(prefix)
-    if (at < 0) continue
-    return {
-      path: "/" + href.slice(at + prefix.length).replace(/\/$/, ""),
-      etag: unescapeXml(tag(part, "getetag")).replace(/"/g, ""),
-      size: Number(tag(part, "getcontentlength")) || 0,
-      modified: lastModified(tag(part, "getlastmodified")),
-    }
-  }
-  return null
+  const found = await memberSearch(
+    token,
+    "/",
+    `<d:eq><d:prop><oc:fileid/></d:prop><d:literal>${fileId}</d:literal></d:eq>`,
+    5
+  )
+  return found.find((entry) => entry.fileId === fileId) ?? null
+}
+
+/** Files and folders whose name holds query, newest first, under path. */
+export async function searchMemberFiles(
+  token: NextcloudToken,
+  query: string,
+  path: string,
+  limit: number
+) {
+  // % is LIKE's wildcard; Nextcloud has no escape for it, so it is left
+  // out and every hit is checked again below. _ only widens the match.
+  const literal = escapeXml(query.replace(/%/g, ""))
+  const found = await memberSearch(
+    token,
+    path,
+    `<d:like><d:prop><d:displayname/></d:prop><d:literal>%${literal}%</d:literal></d:like>`,
+    limit
+  )
+  const needle = query.toLowerCase()
+  return found.filter(
+    (entry) => entry.path !== "/" && entry.name.toLowerCase().includes(needle)
+  )
 }
 
 /** One folder of the member's files: folders first, then files, by name. */
@@ -317,43 +432,74 @@ export async function listMemberFolder(
   path: string
 ): Promise<NextcloudEntry[]> {
   const url = memberUrl(token.user, path)
-  const response = await fetch(url.endsWith("/") ? url : `${url}/`, {
-    method: "PROPFIND",
-    headers: {
-      authorization: `Bearer ${token.accessToken}`,
-      depth: "1",
-      "content-type": "application/xml",
-    },
-    body: PROPS,
-    signal: AbortSignal.timeout(15_000),
-  })
+  const response = await memberFetch(
+    token,
+    "PROPFIND",
+    url.endsWith("/") ? url : `${url}/`,
+    {
+      headers: { depth: "1", "content-type": "application/xml" },
+      body: PROPS,
+    }
+  )
   if (response.status === 404) throw new Error("找不到這個資料夾")
   if (!response.ok) fail("PROPFIND", response)
-  const xml = await response.text()
-  const prefix = `/remote.php/dav/files/${encodeURIComponent(token.user)}`
-  const entries: NextcloudEntry[] = []
-  for (const block of xml.split(/<(?:\w+:)?response>/).slice(1)) {
-    const href = decodeURIComponent(unescapeXml(tag(block, "href")))
-    const at = href.indexOf(decodeURIComponent(prefix))
-    if (at < 0) continue
-    const own = href.slice(at + decodeURIComponent(prefix).length) || "/"
-    const clean = own.replace(/\/$/, "") || "/"
-    if (clean === (path.replace(/\/$/, "") || "/")) continue
-    const folder = /<(?:\w+:)?collection\s*\/>/.test(tag(block, "resourcetype"))
-    entries.push({
-      name: clean.split("/").pop() ?? clean,
-      path: clean,
-      folder,
-      size: Number(tag(block, "getcontentlength")) || 0,
-      modified: lastModified(tag(block, "getlastmodified")),
-      type: tag(block, "getcontenttype"),
-      fileId: tag(block, "fileid"),
-    })
-  }
-  return entries.sort(
-    (a, b) =>
-      Number(b.folder) - Number(a.folder) || a.name.localeCompare(b.name)
+  const self = path.replace(/\/$/, "") || "/"
+  return entriesOf(await response.text(), token.user)
+    .filter((entry) => entry.path !== self)
+    .sort(
+      (a, b) =>
+        Number(b.folder) - Number(a.folder) || a.name.localeCompare(b.name)
+    )
+}
+
+/** The raw answer of a GET of one of the member's files, for the caller
+ * to read or stream. With etag, only that content (412 otherwise); with
+ * range, only those bytes ("start-end", inclusive). */
+export async function getMemberFile(
+  token: NextcloudToken,
+  path: string,
+  options: { etag?: string; range?: [number, number]; timeoutMs?: number } = {}
+) {
+  const headers: Record<string, string> = {}
+  if (options.etag) headers["if-match"] = `"${options.etag}"`
+  if (options.range)
+    headers.range = `bytes=${options.range[0]}-${options.range[1]}`
+  const response = await memberFetch(
+    token,
+    "GET",
+    memberUrl(token.user, path),
+    {
+      headers,
+      signal: AbortSignal.timeout(options.timeoutMs ?? 120_000),
+    }
   )
+  if (response.status === 401) throw new TokenRevoked("GET")
+  if (response.status === 412) throw new Error("檔案剛被改過，請再讀一次")
+  if (response.status === 404) throw new Error("找不到這個檔案")
+  // 416: a range past the end, which only an empty file answers.
+  if (response.status === 416) return null
+  if (!response.ok || !response.body) fail("GET", response)
+  return response
+}
+
+/** Reads a whole answer body, refusing it past maxBytes. */
+export async function readCapped(response: Response, maxBytes: number) {
+  if (Number(response.headers.get("content-length")) > maxBytes)
+    throw new Error("檔案太大")
+  const chunks: Uint8Array[] = []
+  let size = 0
+  const reader = response.body!.getReader()
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    size += value.byteLength
+    if (size > maxBytes) {
+      await reader.cancel()
+      throw new Error("檔案太大")
+    }
+    chunks.push(value)
+  }
+  return new Uint8Array(Buffer.concat(chunks))
 }
 
 /** Downloads one of the member's files, up to maxBytes, with its ETag.
@@ -365,33 +511,10 @@ export async function downloadMemberFile(
   maxBytes: number,
   etag?: string
 ) {
-  const response = await fetch(memberUrl(token.user, path), {
-    headers: {
-      authorization: `Bearer ${token.accessToken}`,
-      ...(etag ? { "if-match": `"${etag}"` } : {}),
-    },
-    signal: AbortSignal.timeout(120_000),
-  })
-  if (response.status === 412) throw new Error("檔案剛被改過，請再打開一次")
-  if (response.status === 404) throw new Error("找不到這個檔案")
-  if (!response.ok || !response.body) fail("GET", response)
-  if (Number(response.headers.get("content-length")) > maxBytes)
-    throw new Error("檔案太大")
-  const chunks: Uint8Array[] = []
-  let size = 0
-  const reader = response.body.getReader()
-  for (;;) {
-    const { done, value } = await reader.read()
-    if (done) break
-    size += value.byteLength
-    if (size > maxBytes) {
-      await reader.cancel()
-      throw new Error("檔案太大")
-    }
-    chunks.push(value)
-  }
+  const response = await getMemberFile(token, path, { etag })
+  if (!response) throw new Error("找不到這個檔案")
   return {
-    body: new Uint8Array(Buffer.concat(chunks)),
+    body: await readCapped(response, maxBytes),
     etag: (response.headers.get("etag") ?? "").replace(/"/g, ""),
   }
 }
