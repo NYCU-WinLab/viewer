@@ -225,7 +225,7 @@ function AgentAccessField({
       {value.enabled && (
         <Textarea
           aria-label="agent 可讀的資料夾"
-          placeholder="全部資料夾；只給部分就一行寫一個，例如 /Lab/notes"
+          placeholder="/Lab/notes"
           rows={2}
           value={folders}
           onChange={(event) => setFolders(event.target.value)}
