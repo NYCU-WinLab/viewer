@@ -212,8 +212,11 @@ function AgentAccessField({
       .map((line) => (line.startsWith("/") ? line : `/${line}`))
   return (
     <div className="flex flex-col gap-2 border-t pt-3">
-      <div className="flex items-center justify-between gap-3">
-        <Label htmlFor="nextcloud-agents">讓 agent 讀我的 Nextcloud</Label>
+      <div className="flex items-center gap-3">
+        {/* The label fills the row and toggles too: a 40px tap target. */}
+        <Label htmlFor="nextcloud-agents" className="min-h-10 flex-1">
+          讓 agent 讀我的 Nextcloud
+        </Label>
         <Switch
           id="nextcloud-agents"
           checked={value.enabled}
