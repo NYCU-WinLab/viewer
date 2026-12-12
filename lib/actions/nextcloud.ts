@@ -83,10 +83,23 @@ export const linkNextcloud = defineAction({
       expiresAt: token.expiresAt,
       updatedAt: new Date(),
     }
-    await db
-      .insert(nextcloudTokens)
-      .values({ userId: actor.userId, ...values })
-      .onConflictDoUpdate({ target: nextcloudTokens.userId, set: values })
+    await db.transaction(async (tx) => {
+      const [before] = await tx
+        .select({ user: nextcloudTokens.nextcloudUser })
+        .from(nextcloudTokens)
+        .where(eq(nextcloudTokens.userId, actor.userId))
+        .for("update")
+      // A new link (after an unlink or a link that stopped working), or
+      // another Nextcloud account: agents start off again.
+      if (before?.user !== token.user)
+        await tx
+          .delete(nextcloudAgentAccess)
+          .where(eq(nextcloudAgentAccess.userId, actor.userId))
+      await tx
+        .insert(nextcloudTokens)
+        .values({ userId: actor.userId, ...values })
+        .onConflictDoUpdate({ target: nextcloudTokens.userId, set: values })
+    })
     return { user: token.user }
   },
 })

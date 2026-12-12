@@ -60,22 +60,34 @@ async function* sources(dir: string): AsyncGenerator<string> {
 }
 
 test("the member token is sent only by memberFetch", async () => {
-  const sent: string[] = []
+  // Only these files may touch a token's accessToken at all: the module
+  // that sends it, the one that seals and refreshes it, and the action
+  // that stores it at link time.
+  const allowed = [
+    "lib/nextcloud.ts",
+    "lib/actions/nextcloud-token.ts",
+    "lib/actions/nextcloud.ts",
+  ]
+  const touched: string[] = []
   for (const dir of ["lib", "app", "components", "scripts"])
     for await (const path of sources(dir)) {
-      if (path.endsWith(".test.ts")) continue
-      const text = await readFile(path, "utf8")
-      // Any use of a token's accessToken next to an authorization header.
-      const uses = text.match(/Bearer \$\{[^}]*accessToken[^}]*\}/g) ?? []
-      sent.push(...uses.map(() => path))
+      if (path.endsWith(".test.ts") || path.startsWith("lib/db/")) continue
+      if (/accessToken/.test(await readFile(path, "utf8"))) touched.push(path)
     }
-  expect(sent).toEqual(["lib/nextcloud.ts"])
+  expect(touched.filter((path) => !allowed.includes(path))).toEqual([])
+  // lib/actions/nextcloud.ts only seals it.
+  const link = await readFile("lib/actions/nextcloud.ts", "utf8")
+  expect(link.match(/accessToken/g)).toEqual(["accessToken", "accessToken"])
+  expect(link).toContain("accessToken: seal(token.accessToken)")
+  // In lib/nextcloud.ts, only the token answer and memberFetch use it.
   const source = await readFile("lib/nextcloud.ts", "utf8")
   const body = source.slice(
     source.indexOf("export function memberFetch("),
     source.indexOf("export type NextcloudEntry")
   )
+  expect(body.match(/accessToken/g)).toEqual(["accessToken"])
   expect(body).toContain("Bearer ${token.accessToken}")
+  expect(source.match(/\.accessToken/g)?.length).toBe(1)
   // Every other request in lib/nextcloud.ts is the service account (its
   // own folder) or the OAuth token endpoint, which sends no member token.
   expect(source.match(/\bfetch\(/g)?.length).toBe(3)

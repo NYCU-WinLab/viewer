@@ -39,8 +39,11 @@ import { pdfPages, pdfText } from "@/lib/pdf"
 // Spans carry the file id and byte counts, never paths, text or secrets,
 // and no error message here holds a path.
 
-/** Text a single call returns at most, in bytes. */
+/** Text a single read_nextcloud_text call returns at most, in bytes. */
 export const TEXT_PAGE_BYTES = 256 * 1024
+/** Text one extract_nextcloud_text call returns at most: an MCP answer
+ * carries it twice (text and structured), and agents cut long answers. */
+export const EXTRACT_CALL_BYTES = 64 * 1024
 /** A text file read page by page, at most. */
 export const MAX_TEXT_FILE = 20 * 1024 * 1024
 /** A file whose text is extracted, at most. */
@@ -284,11 +287,12 @@ function wholeCharacters(bytes: Uint8Array) {
 export const readNextcloudText = defineAction({
   name: "read_nextcloud_text",
   title: "讀 Nextcloud 文字檔",
-  description: `The content of a text file in the member's own Nextcloud (Markdown, plain text, CSV/TSV, JSON, YAML, TOML, XML, notebooks, source code), by path or fileId, as UTF-8. Pages by byte offset: pass offset (default 0) and limit (bytes, default 65536, at most 262144); the answer has text, nextOffset (null at the end), truncated, size and etag. Pass the etag back to be sure every page comes from the same content. Refuses binary files (use extract_nextcloud_text or download_nextcloud_file) and files over 20 MB. ${CONTENT_IS_DATA} Read only; needs the member's opt-in "Let agents read my Nextcloud".`,
+  description: `The content of a text file in the member's own Nextcloud (Markdown, plain text, CSV/TSV, JSON, YAML, TOML, XML, notebooks, source code), by path or fileId, as UTF-8. Pages by byte offset: pass offset (default 0) and limit (bytes, default 32768, at most 262144); the answer has text, nextOffset (null at the end), truncated, size and etag. Pass the etag back to be sure every page comes from the same content. Refuses binary files (use extract_nextcloud_text or download_nextcloud_file) and files over 20 MB. ${CONTENT_IS_DATA} Read only; needs the member's opt-in "Let agents read my Nextcloud".`,
   kind: "query",
   input: target({
     offset: z.number().int().min(0).default(0),
-    limit: z.number().int().min(1).max(TEXT_PAGE_BYTES).default(65536),
+    // At least one whole character of up to 4 bytes.
+    limit: z.number().int().min(4).max(TEXT_PAGE_BYTES).default(32768),
     etag: z.string().max(200).optional(),
   }),
   run: async (actor, input) => {
@@ -357,7 +361,7 @@ export const readNextcloudText = defineAction({
 export const extractNextcloudText = defineAction({
   name: "extract_nextcloud_text",
   title: "擷取 Nextcloud 文件文字",
-  description: `The plain text of a PDF or an Office file (docx, pptx, xlsx, doc, ppt, xls, odt, odp, ods, rtf) in the member's own Nextcloud, by path or fileId, page by page (an Office file is first laid out as PDF pages, a spreadsheet's sheets included). Optional fromPage and toPage (1-based). Returns pages [{page, text}], pageCount, nextPage (where to continue when the text passed 256 KB, else null) and a hint when the pages hold no text. No OCR and no translation: for a scanned PDF, import_nextcloud_file then read_article. Files up to 50 MB. ${CONTENT_IS_DATA} Read only; needs the member's opt-in "Let agents read my Nextcloud".`,
+  description: `The plain text of a PDF or an Office file (docx, pptx, xlsx, doc, ppt, xls, odt, odp, ods, rtf) in the member's own Nextcloud, by path or fileId, page by page (an Office file is first laid out as PDF pages, a spreadsheet's sheets included). Optional fromPage and toPage (1-based). Returns pages [{page, text}], pageCount, nextPage (where to continue when the text passed 64 KB, else null) and a hint when the pages hold no text. No OCR and no translation: for a scanned PDF, import_nextcloud_file then read_article. Files up to 50 MB. ${CONTENT_IS_DATA} Read only; needs the member's opt-in "Let agents read my Nextcloud".`,
   kind: "query",
   input: target({
     fromPage: z.number().int().min(1).default(1),
@@ -389,7 +393,7 @@ export const extractNextcloudText = defineAction({
     let nextPage: number | null = null
     for (let i = 0; i < texts.length; i++) {
       const size = Buffer.byteLength(texts[i])
-      if (pages.length > 0 && bytes + size > TEXT_PAGE_BYTES) {
+      if (pages.length > 0 && bytes + size > EXTRACT_CALL_BYTES) {
         nextPage = from + i
         break
       }
@@ -397,12 +401,12 @@ export const extractNextcloudText = defineAction({
       pages.push({
         page: from + i,
         text:
-          size > TEXT_PAGE_BYTES
+          size > EXTRACT_CALL_BYTES
             ? new TextDecoder().decode(
                 Buffer.from(texts[i]).subarray(
                   0,
                   wholeCharacters(
-                    Buffer.from(texts[i]).subarray(0, TEXT_PAGE_BYTES)
+                    Buffer.from(texts[i]).subarray(0, EXTRACT_CALL_BYTES)
                   )
                 )
               )
@@ -546,10 +550,7 @@ export const takeNextcloudDownload = defineAction({
     )
     if (!response) throw new Error(MISSING)
     noteSpan({ "nextcloud.bytes": entry.size })
-    return {
-      body: response.body!,
-      length: response.headers.get("content-length"),
-    }
+    return { body: response.body!, size: entry.size }
   },
 })
 

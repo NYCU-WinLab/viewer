@@ -36,7 +36,7 @@ export async function GET(
     "content-disposition": "attachment",
     "x-content-type-options": "nosniff",
     "cache-control": "no-store",
+    "content-length": String(file.size),
   })
-  if (file.length) headers.set("content-length", file.length)
   return new Response(file.body, { headers })
 }

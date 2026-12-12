@@ -130,7 +130,11 @@ function lastModified(text: string) {
 
 /** Nextcloud refused a refresh token: the link is gone for good (revoked,
  * or already rotated), unlike a timeout or a server error. */
-export class TokenRevoked extends Error {}
+export class TokenRevoked extends Error {
+  constructor(message = "Nextcloud 連結已失效，請重新連結") {
+    super(message)
+  }
+}
 
 /** The cookie that carries the OAuth state. On an https site a __Host-
  * cookie, which another *.winlab.tw site cannot set for this host. */
@@ -345,7 +349,7 @@ export async function memberStat(
       body: PROPS,
     }
   )
-  if (response.status === 401) throw new TokenRevoked("PROPFIND")
+  if (response.status === 401) throw new TokenRevoked()
   if (response.status === 404) return null
   if (!response.ok) fail("PROPFIND", response)
   return entriesOf(await response.text(), token.user)[0] ?? null
@@ -380,7 +384,7 @@ async function memberSearch(
       body: `<?xml version="1.0"?><d:searchrequest xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns"><d:basicsearch><d:select><d:prop>${PROP_LIST}</d:prop></d:select><d:from><d:scope><d:href>${escapeXml(href)}</d:href><d:depth>infinity</d:depth></d:scope></d:from><d:where>${where}</d:where><d:orderby><d:order><d:prop><d:getlastmodified/></d:prop><d:descending/></d:order></d:orderby><d:limit><d:nresults>${limit}</d:nresults></d:limit></d:basicsearch></d:searchrequest>`,
     }
   )
-  if (response.status === 401) throw new TokenRevoked("SEARCH")
+  if (response.status === 401) throw new TokenRevoked()
   if (response.status === 404) return []
   if (response.status !== 207) fail("SEARCH", response)
   return entriesOf(await response.text(), token.user)
@@ -461,6 +465,8 @@ export async function getMemberFile(
   options: { etag?: string; range?: [number, number]; timeoutMs?: number } = {}
 ) {
   const headers: Record<string, string> = {}
+  // Raw bytes: a compressed answer would not match the size and range.
+  headers["accept-encoding"] = "identity"
   if (options.etag) headers["if-match"] = `"${options.etag}"`
   if (options.range)
     headers.range = `bytes=${options.range[0]}-${options.range[1]}`
@@ -473,7 +479,7 @@ export async function getMemberFile(
       signal: AbortSignal.timeout(options.timeoutMs ?? 120_000),
     }
   )
-  if (response.status === 401) throw new TokenRevoked("GET")
+  if (response.status === 401) throw new TokenRevoked()
   if (response.status === 412) throw new Error("檔案剛被改過，請再讀一次")
   if (response.status === 404) throw new Error("找不到這個檔案")
   // 416: a range past the end, which only an empty file answers.
