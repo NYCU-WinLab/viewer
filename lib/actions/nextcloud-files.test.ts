@@ -93,3 +93,10 @@ test.skipIf(!url)("a download URL works once, even when raced", async () => {
   )
   expect(await files.takeDownload(old, oldSecret)).toBeNull()
 })
+
+test("a streamed download gets time for a slow client", () => {
+  const { streamTimeoutMs, MAX_DOWNLOAD_BYTES } = files
+  expect(streamTimeoutMs(1024)).toBe(120_000)
+  // 100 MB at 100 KB/s needs about 1024 s, far past the old 120 s.
+  expect(streamTimeoutMs(MAX_DOWNLOAD_BYTES)).toBe(1_024_000)
+})
