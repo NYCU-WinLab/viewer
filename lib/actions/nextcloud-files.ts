@@ -53,6 +53,11 @@ export const MAX_EXTRACT_FILE = 50 * 1024 * 1024
 export const MAX_INLINE_BYTES = 32 * 1024
 /** A file served through a download URL, at most. */
 export const MAX_DOWNLOAD_BYTES = 100 * 1024 * 1024
+
+/** The timeout covers the body, which the route streams to the client, so
+ * size it for a slow client: at least 120 s, else the size at 100 KB/s. */
+export const streamTimeoutMs = (size: number) =>
+  Math.max(120_000, Math.ceil(size / (100 * 1024)) * 1000)
 /** How long a download URL works. */
 export const DOWNLOAD_MINUTES = 5
 /** Calls of these tools per member and minute. */
@@ -546,7 +551,10 @@ export const takeNextcloudDownload = defineAction({
     if (entry.etag !== taken.etag) throw new Error("檔案剛被改過")
     if (entry.size > MAX_DOWNLOAD_BYTES) throw new Error("檔案太大")
     const response = await ask(() =>
-      getMemberFile(token, entry.path, { etag: taken.etag })
+      getMemberFile(token, entry.path, {
+        etag: taken.etag,
+        timeoutMs: streamTimeoutMs(entry.size),
+      })
     )
     if (!response) throw new Error(MISSING)
     noteSpan({ "nextcloud.bytes": entry.size })
