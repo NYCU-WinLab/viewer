@@ -30,7 +30,17 @@ import {
 type Crumb = { label: string; href: string; tip: string }
 // current overrides the match on the path, for pages told apart by a query
 // (/?show=mine), which the shell cannot read without a Suspense boundary.
-type NavItem = { label: string; href: string; tip: string; current?: boolean }
+// A link that stands for a group of pages names the others in also, so it
+// stays current on each of them. A link that is news for a while (a recap
+// of the year) sets tone primary: bold, in the primary color.
+type NavItem = {
+  label: string
+  href: string
+  tip: string
+  current?: boolean
+  also?: string[]
+  tone?: "primary"
+}
 // Signed in, the account can open a menu instead of a page: the member's
 // name, then items such as 登出 (DropdownMenuItem children).
 type AccountMenu = { label: string; tip: string; menu: React.ReactNode }
@@ -51,9 +61,11 @@ const COPYRIGHT_YEAR = new Date().getFullYear()
 //   top left     where you are: breadcrumb back to the lab and the app
 //   top right    where you can go: this app's pages, then its actions (such
 //                as 搜尋 or 上傳, opening over any page), then the account
-//                (登入 when signed out, the member's name when signed in).
-//                Below md the pages fold into one menu button; the actions
-//                and the account stay.
+//                (登入 when signed out, the member's name when signed in),
+//                then a notice: a count right of the name, such as unread
+//                messages, linking to the first of them, shown only above 0.
+//                Below md two or more pages fold into one menu button; one
+//                page stays a link; the actions and the account stay.
 //   bottom left  which build: the commit this build came from
 //   bottom right the copyright year; the tip names the owner
 // Every item can carry a tip, opening toward the page and lined up with the
@@ -64,11 +76,16 @@ const COPYRIGHT_YEAR = new Date().getFullYear()
 //              a result, an empty state; taller content scrolls as a column
 //   wide       a grid that needs every pixel, such as a two-week timetable:
 //              the full width between the corners' outer edges
+//   fill       an app that is one screen, such as chat: the full width and
+//              the full height under the top corners; the page does not
+//              scroll (its panes do) and the bottom corners give way to the
+//              app's own bar
 function AppShell({
   breadcrumb = [],
   nav = [],
   actions,
   account,
+  notice,
   layout = "column",
   corners,
   build,
@@ -82,6 +99,9 @@ function AppShell({
   /** Last in the top right: { label: "登入", href: "/sign-in" } signed out;
    * signed in, the member's name linking to their page, or opening `menu`. */
   account?: NavItem | AccountMenu
+  /** Right of the account: a count (unread messages) linking to the first
+   * of them; nothing at 0. label is read out with the count. */
+  notice?: { count: number; href: string; label: string }
   /** A corner set to false stays empty; with both bottom corners false
    * the bottom edge has no band either, for an app whose own bar owns it. */
   corners?: Partial<
@@ -90,33 +110,51 @@ function AppShell({
       React.ReactNode
     >
   >
-  layout?: "column" | "spotlight" | "wide"
+  layout?: "column" | "spotlight" | "wide" | "fill"
   /** The build running, read on the server at run time (see BuildVersion).
    * Without it the corner falls back to NEXT_PUBLIC_BUILD_*. */
   build?: Build
   children: React.ReactNode
 }) {
   const pathname = usePathname()
+  const matches = (href: string) =>
+    href === "/"
+      ? pathname === "/"
+      : pathname === href || pathname.startsWith(`${href}/`)
+  // Of nav links that nest (/meetings, /meetings/papers), only the deepest
+  // match is the current page.
+  const depth = (item: NavItem) =>
+    Math.max(
+      -1,
+      ...[item.href, ...(item.also ?? [])].filter(matches).map((h) => h.length)
+    )
+  const navCurrent = nav
+    .filter((item) => depth(item) >= 0)
+    .sort((a, b) => depth(b) - depth(a))[0]?.href
   const isCurrent = (href: string) =>
-    href === "/" ? pathname === "/" : pathname.startsWith(href)
+    nav.some((item) => item.href === href) ? href === navCurrent : matches(href)
 
-  const bottomOff =
-    corners?.bottomLeft === false && corners?.bottomRight === false
+  const fill = layout === "fill"
+  const showBottomLeft = !fill && corners?.bottomLeft !== false
+  const showBottomRight = !fill && corners?.bottomRight !== false
+  const bottomOff = !showBottomLeft && !showBottomRight
 
   return (
     <TooltipProvider>
       {/* Content scrolling under the corners fades into frosted glass. The
+        band stays solid behind the corner text and fades only past it, so
+        a field scrolling under the footer never shows through the words. The
         bands carry the page's color: iOS Safari tints its own bars from a
         fixed element at the screen's edge, and a transparent one turns
         them black. */}
       <div
         aria-hidden
-        className="pointer-events-none fixed inset-x-0 top-0 z-40 h-16 bg-background mask-b-from-0% backdrop-blur-md"
+        className="pointer-events-none fixed inset-x-0 top-0 z-40 h-16 bg-background mask-b-from-80% backdrop-blur-md"
       />
       {!bottomOff && (
         <div
           aria-hidden
-          className="pointer-events-none fixed inset-x-0 bottom-0 z-40 h-16 bg-background mask-t-from-0% backdrop-blur-md"
+          className="pointer-events-none fixed inset-x-0 bottom-0 z-40 h-16 bg-background mask-t-from-80% backdrop-blur-md"
         />
       )}
 
@@ -161,17 +199,18 @@ function AppShell({
             {nav.length > 0 && <PageNav nav={nav} isCurrent={isCurrent} />}
             {actions}
             {account && <Account account={account} isCurrent={isCurrent} />}
+            {notice && notice.count > 0 && <Notice {...notice} />}
           </>
         )}
       </div>
 
-      {corners?.bottomLeft !== false && (
+      {showBottomLeft && (
         <div className="fixed bottom-4 left-4 z-50 flex items-center gap-4">
           {corners?.bottomLeft ?? <BuildVersion build={build} />}
         </div>
       )}
 
-      {corners?.bottomRight !== false && (
+      {showBottomRight && (
         <div className="fixed right-4 bottom-4 z-50 flex items-center gap-4">
           {corners?.bottomRight ?? (
             <CornerTip tip="NYCU WinLab" corner="bottom-right">
@@ -187,7 +226,11 @@ function AppShell({
         </div>
       )}
 
-      {layout === "spotlight" ? (
+      {fill ? (
+        <main className="flex h-svh w-full flex-col px-4 pt-16 pb-4">
+          {children}
+        </main>
+      ) : layout === "spotlight" ? (
         <main className="flex min-h-svh w-full items-center justify-center px-6 py-24">
           <div className="w-full max-w-2xl">{children}</div>
         </main>
@@ -202,8 +245,32 @@ function AppShell({
   )
 }
 
-// Wide screens list the pages; narrow ones fold them into a menu of the same
-// links, so an app with five pages still fits beside the breadcrumb.
+// A count beside the name: a link to what it counts, read out as
+// "<count> <label>". 99+ past two digits.
+function Notice({
+  count,
+  href,
+  label,
+}: {
+  count: number
+  href: string
+  label: string
+}) {
+  return (
+    <Link
+      href={href}
+      data-slot="app-shell-notice"
+      aria-label={`${count} ${label}`}
+      className="flex h-6 min-w-6 items-center justify-center rounded-full bg-primary px-2 font-medium text-primary-foreground tabular-nums outline-none focus-visible:ring-3 focus-visible:ring-ring/50 pointer-coarse:-m-2 pointer-coarse:box-content pointer-coarse:border-8 pointer-coarse:border-transparent pointer-coarse:bg-clip-padding"
+    >
+      {count > 99 ? "99+" : count}
+    </Link>
+  )
+}
+
+// Wide screens list the pages; narrow ones fold two or more into a menu of
+// the same links, so an app with five pages still fits beside the
+// breadcrumb. One page needs no menu: it stays a link.
 function PageNav({
   nav,
   isCurrent,
@@ -214,7 +281,13 @@ function PageNav({
   const [open, setOpen] = React.useState(false)
   return (
     <>
-      <nav aria-label="頁面" className="hidden items-center gap-4 md:flex">
+      <nav
+        aria-label="頁面"
+        className={cn(
+          "items-center gap-4",
+          nav.length > 1 ? "hidden md:flex" : "flex"
+        )}
+      >
         {nav.map((item) => (
           <CornerTip key={item.href} tip={item.tip} corner="top-right">
             <Link
@@ -222,13 +295,15 @@ function PageNav({
               // Pages are per member and dynamic, so Next only prefetches
               // them when asked; then switching between them needs no
               // round trip.
-              prefetch
+              prefetch={!item.tone}
               aria-current={
                 (item.current ?? isCurrent(item.href)) ? "page" : undefined
               }
               className={cn(
                 cornerLinkClassName,
-                (item.current ?? isCurrent(item.href)) && "text-foreground"
+                (item.current ?? isCurrent(item.href)) && "text-foreground",
+                item.tone === "primary" &&
+                  "font-semibold text-primary hover:text-primary"
               )}
             >
               {item.label}
@@ -236,34 +311,37 @@ function PageNav({
           </CornerTip>
         ))}
       </nav>
-      <Popover open={open} onOpenChange={setOpen}>
-        <PopoverTrigger
-          aria-label="頁面選單"
-          className={cn(cornerLinkClassName, "cursor-pointer md:hidden")}
-        >
-          <MenuIcon className="size-5" />
-        </PopoverTrigger>
-        <PopoverContent align="end" className="w-56 p-1">
-          <nav aria-label="頁面" className="flex flex-col">
-            {nav.map((item) => (
-              <Link
-                key={item.href}
-                href={item.href}
-                aria-current={
-                  (item.current ?? isCurrent(item.href)) ? "page" : undefined
-                }
-                onClick={() => setOpen(false)}
-                className={cn(
-                  "flex h-10 items-center rounded-control px-3 text-muted-foreground transition-colors duration-state outline-none hover:bg-muted hover:text-foreground focus-visible:bg-muted",
-                  (item.current ?? isCurrent(item.href)) && "text-foreground"
-                )}
-              >
-                {item.label}
-              </Link>
-            ))}
-          </nav>
-        </PopoverContent>
-      </Popover>
+      {nav.length > 1 && (
+        <Popover open={open} onOpenChange={setOpen}>
+          <PopoverTrigger
+            aria-label="頁面選單"
+            className={cn(cornerLinkClassName, "cursor-pointer md:hidden")}
+          >
+            <MenuIcon className="size-5" />
+          </PopoverTrigger>
+          <PopoverContent align="end" className="w-56 p-1">
+            <nav aria-label="頁面" className="flex flex-col">
+              {nav.map((item) => (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  aria-current={
+                    (item.current ?? isCurrent(item.href)) ? "page" : undefined
+                  }
+                  onClick={() => setOpen(false)}
+                  className={cn(
+                    "flex h-10 items-center rounded-control px-3 text-muted-foreground transition-colors duration-state outline-none hover:bg-muted hover:text-foreground focus-visible:bg-muted",
+                    (item.current ?? isCurrent(item.href)) && "text-foreground",
+                    item.tone === "primary" && "font-semibold text-primary"
+                  )}
+                >
+                  {item.label}
+                </Link>
+              ))}
+            </nav>
+          </PopoverContent>
+        </Popover>
+      )}
     </>
   )
 }
