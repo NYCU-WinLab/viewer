@@ -30,7 +30,17 @@ import {
 type Crumb = { label: string; href: string; tip: string }
 // current overrides the match on the path, for pages told apart by a query
 // (/?show=mine), which the shell cannot read without a Suspense boundary.
-type NavItem = { label: string; href: string; tip: string; current?: boolean }
+// A link that stands for a group of pages names the others in also, so it
+// stays current on each of them. A link that is news for a while (a recap
+// of the year) sets tone primary: bold, in the primary color.
+type NavItem = {
+  label: string
+  href: string
+  tip: string
+  current?: boolean
+  also?: string[]
+  tone?: "primary"
+}
 // Signed in, the account can open a menu instead of a page: the member's
 // name, then items such as 登出 (DropdownMenuItem children).
 type AccountMenu = { label: string; tip: string; menu: React.ReactNode }
@@ -64,6 +74,10 @@ const COPYRIGHT_YEAR = new Date().getFullYear()
 //              a result, an empty state; taller content scrolls as a column
 //   wide       a grid that needs every pixel, such as a two-week timetable:
 //              the full width between the corners' outer edges
+//   fill       an app that is one screen, such as chat: the full width and
+//              the full height under the top corners; the page does not
+//              scroll (its panes do) and the bottom corners give way to the
+//              app's own bar
 function AppShell({
   breadcrumb = [],
   nav = [],
@@ -90,33 +104,51 @@ function AppShell({
       React.ReactNode
     >
   >
-  layout?: "column" | "spotlight" | "wide"
+  layout?: "column" | "spotlight" | "wide" | "fill"
   /** The build running, read on the server at run time (see BuildVersion).
    * Without it the corner falls back to NEXT_PUBLIC_BUILD_*. */
   build?: Build
   children: React.ReactNode
 }) {
   const pathname = usePathname()
+  const matches = (href: string) =>
+    href === "/"
+      ? pathname === "/"
+      : pathname === href || pathname.startsWith(`${href}/`)
+  // Of nav links that nest (/meetings, /meetings/papers), only the deepest
+  // match is the current page.
+  const depth = (item: NavItem) =>
+    Math.max(
+      -1,
+      ...[item.href, ...(item.also ?? [])].filter(matches).map((h) => h.length)
+    )
+  const navCurrent = nav
+    .filter((item) => depth(item) >= 0)
+    .sort((a, b) => depth(b) - depth(a))[0]?.href
   const isCurrent = (href: string) =>
-    href === "/" ? pathname === "/" : pathname.startsWith(href)
+    nav.some((item) => item.href === href) ? href === navCurrent : matches(href)
 
-  const bottomOff =
-    corners?.bottomLeft === false && corners?.bottomRight === false
+  const fill = layout === "fill"
+  const showBottomLeft = !fill && corners?.bottomLeft !== false
+  const showBottomRight = !fill && corners?.bottomRight !== false
+  const bottomOff = !showBottomLeft && !showBottomRight
 
   return (
     <TooltipProvider>
       {/* Content scrolling under the corners fades into frosted glass. The
+        band stays solid behind the corner text and fades only past it, so
+        a field scrolling under the footer never shows through the words. The
         bands carry the page's color: iOS Safari tints its own bars from a
         fixed element at the screen's edge, and a transparent one turns
         them black. */}
       <div
         aria-hidden
-        className="pointer-events-none fixed inset-x-0 top-0 z-40 h-16 bg-background mask-b-from-0% backdrop-blur-md"
+        className="pointer-events-none fixed inset-x-0 top-0 z-40 h-16 bg-background mask-b-from-80% backdrop-blur-md"
       />
       {!bottomOff && (
         <div
           aria-hidden
-          className="pointer-events-none fixed inset-x-0 bottom-0 z-40 h-16 bg-background mask-t-from-0% backdrop-blur-md"
+          className="pointer-events-none fixed inset-x-0 bottom-0 z-40 h-16 bg-background mask-t-from-80% backdrop-blur-md"
         />
       )}
 
@@ -165,13 +197,13 @@ function AppShell({
         )}
       </div>
 
-      {corners?.bottomLeft !== false && (
+      {showBottomLeft && (
         <div className="fixed bottom-4 left-4 z-50 flex items-center gap-4">
           {corners?.bottomLeft ?? <BuildVersion build={build} />}
         </div>
       )}
 
-      {corners?.bottomRight !== false && (
+      {showBottomRight && (
         <div className="fixed right-4 bottom-4 z-50 flex items-center gap-4">
           {corners?.bottomRight ?? (
             <CornerTip tip="NYCU WinLab" corner="bottom-right">
@@ -187,7 +219,11 @@ function AppShell({
         </div>
       )}
 
-      {layout === "spotlight" ? (
+      {fill ? (
+        <main className="flex h-svh w-full flex-col px-4 pt-16 pb-4">
+          {children}
+        </main>
+      ) : layout === "spotlight" ? (
         <main className="flex min-h-svh w-full items-center justify-center px-6 py-24">
           <div className="w-full max-w-2xl">{children}</div>
         </main>
@@ -222,13 +258,15 @@ function PageNav({
               // Pages are per member and dynamic, so Next only prefetches
               // them when asked; then switching between them needs no
               // round trip.
-              prefetch
+              prefetch={!item.tone}
               aria-current={
                 (item.current ?? isCurrent(item.href)) ? "page" : undefined
               }
               className={cn(
                 cornerLinkClassName,
-                (item.current ?? isCurrent(item.href)) && "text-foreground"
+                (item.current ?? isCurrent(item.href)) && "text-foreground",
+                item.tone === "primary" &&
+                  "font-semibold text-primary hover:text-primary"
               )}
             >
               {item.label}
@@ -255,7 +293,8 @@ function PageNav({
                 onClick={() => setOpen(false)}
                 className={cn(
                   "flex h-10 items-center rounded-control px-3 text-muted-foreground transition-colors duration-state outline-none hover:bg-muted hover:text-foreground focus-visible:bg-muted",
-                  (item.current ?? isCurrent(item.href)) && "text-foreground"
+                  (item.current ?? isCurrent(item.href)) && "text-foreground",
+                  item.tone === "primary" && "font-semibold text-primary"
                 )}
               >
                 {item.label}
