@@ -125,7 +125,7 @@ function MemberCombobox({
                       {member.agent ? (
                         <>
                           <span className="truncate text-muted-foreground">
-                            {member.agent.owner} 的 agent
+                            {member.agent.owner}
                           </span>
                           <Badge variant="outline">agent</Badge>
                         </>
