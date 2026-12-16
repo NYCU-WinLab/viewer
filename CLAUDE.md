@@ -21,6 +21,7 @@ viewer.winlab.tw: lab members read PDF, Word and PowerPoint documents together, 
 - **Every page updates live.** `runAction` announces each successful mutation (`lib/actions/changes.ts`, Postgres NOTIFY) and every open page refreshes through `/api/events`.
 - **Guests come in through guest links** (`lib/actions/guests.ts`, `/g/<secret>`): a user row with `guest_link_id`, a session that ends with the link, and access only to that link's document as view or comment (`accessTo`). `runAction` refuses a guest every action without `guests: true`; mark one so only when a guest must run it.
 - **Presence is not data.** Who has a document open and their cursors live in memory in `lib/presence.ts` (one server process), streamed by `/api/presence/<id>` after `get_document` checks access; nothing is stored, so it is not an action.
+- **A time on a page goes through `formatWhen`** (`lib/when.ts`). Node and Chromium space `Intl` dates differently, and one different character fails hydration (React error 418).
 - **MCP lives at `/mcp`**; discovery is under `/.well-known/` at the site root.
 - **Design** comes from ui.winlab.tw (`bunx shadcn@latest add @winlab/<item>`); its DESIGN.md is the rulebook and `bun run tokens:check` enforces the token part.
 - **Never edit a copied registry component here.** Change it in NYCU-WinLab/ui, then `bunx shadcn add @winlab/<item> --overwrite`; `bun run registry:check` fails CI when a copy is stale or edited (its list of blocks is in `scripts/check-registry.ts`).
