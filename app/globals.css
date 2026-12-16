@@ -19,7 +19,8 @@
   --color-warning: var(--warning);
   --radius-control: var(--radius);
   --radius-menu: calc(var(--radius) + 0.25rem);
-  --radius-surface: calc(var(--radius) + 1.5rem);
+  --radius-surface: calc(var(--radius) + 1rem);
+  --spacing-edge: calc(max(1rem, env(safe-area-inset-bottom)) + var(--dock, 0px));
   --font-inter: var(--font-inter);
   --font-noto-sans-jp: var(--font-noto-sans-jp);
   --font-noto-sans-tc: var(--font-noto-sans-tc);
@@ -103,6 +104,14 @@
   }
   html {
     @apply font-sans;
+  }
+  :root:has([data-slot="app-shell-dock"]) {
+    --dock: 4.125rem;
+  }
+  [data-slot="app-shell-dock"],
+  [role="dialog"],
+  [role="alertdialog"] {
+    --dock: 0px;
   }
 }
 
