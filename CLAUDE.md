@@ -24,7 +24,7 @@ viewer.winlab.tw: lab members read PDF, Word and PowerPoint documents together, 
 - **A time on a page goes through `formatWhen`** (`lib/when.ts`). Node and Chromium space `Intl` dates differently, and one different character fails hydration (React error 418).
 - **MCP lives at `/mcp`**; discovery is under `/.well-known/` at the site root.
 - **Design** comes from ui.winlab.tw (`bunx shadcn@latest add @winlab/<item>`); its DESIGN.md is the rulebook and `bun run tokens:check` enforces the token part.
-- **Never edit a copied registry component here.** Change it in NYCU-WinLab/ui, then `bunx shadcn add @winlab/<item> --overwrite`; `bun run registry:check` fails CI when a copy is stale or edited (its list of blocks is in `scripts/check-registry.ts`).
+- **Never edit a copied registry component here.** Change it in NYCU-WinLab/ui, then `bunx shadcn add @winlab/<item> --overwrite`; `bun run registry:check` fails CI when a copy is stale or edited (its list of blocks is in `scripts/check-registry.ts`), or when a base token or rule in `app/globals.css` differs from https://ui.winlab.tw/r/base.json or is missing while the code uses it. Tokens only this app has are fine.
 - **Observability**: actions run in a span (`action <name>`, with `via` web or mcp); send ids and counts, never member content. Requests to Nextcloud WebDAV get no fetch span (`instrumentation.ts`), since their URLs hold member paths.
 
 ## Verify
