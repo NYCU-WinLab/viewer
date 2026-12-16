@@ -18,7 +18,6 @@ import {
   unshare,
 } from "@/app/actions"
 import { MemberCombobox } from "@/components/member-combobox"
-import { formatWhen } from "@/components/reader/sticky-note"
 import { UploadForm } from "@/components/upload-button"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -41,6 +40,7 @@ import {
   ToolbarPanelTrigger,
 } from "@/components/ui/toolbar"
 import { cn } from "@/lib/utils"
+import { formatWhen } from "@/lib/when"
 
 type Version = {
   number: number

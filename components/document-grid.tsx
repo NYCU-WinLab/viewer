@@ -22,6 +22,7 @@ import {
 import { Input } from "@/components/ui/input"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { cn } from "@/lib/utils"
+import { formatWhen } from "@/lib/when"
 
 export type GridDocument = {
   id: string
@@ -41,15 +42,6 @@ const roles = {
   comment: "可註解",
   view: "僅檢視",
 } as const
-
-const when = new Intl.DateTimeFormat("zh-TW", {
-  timeZone: "Asia/Taipei",
-  month: "numeric",
-  day: "numeric",
-  hour: "2-digit",
-  minute: "2-digit",
-  hour12: false,
-})
 
 // The home page's cards, under 全部, 我的 and 共用給我 tabs. A right click (a long press on a phone) opens a
 // card's menu; 選取 there, or a click with ⌘, Ctrl or Shift, starts a
@@ -179,7 +171,7 @@ export function DocumentGrid({ documents }: { documents: GridDocument[] }) {
                         : `${doc.ownerName}，${roles[doc.access]}`}
                     </span>
                     <span className="ml-auto tabular-nums">
-                      {when.format(new Date(doc.updatedAt))}
+                      {formatWhen(doc.updatedAt)}
                     </span>
                   </span>
                 </div>

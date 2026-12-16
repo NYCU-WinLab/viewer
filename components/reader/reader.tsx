@@ -30,7 +30,7 @@ import {
   type Picked,
   SelectionActions,
 } from "@/components/reader/selection-actions"
-import { StickyNote, formatWhen } from "@/components/reader/sticky-note"
+import { StickyNote } from "@/components/reader/sticky-note"
 import type { AnyMark, Draft, Mark, Mode } from "@/components/reader/types"
 import { Button } from "@/components/ui/button"
 import { Toolbar } from "@/components/ui/toolbar"
@@ -40,6 +40,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
+import { formatWhen } from "@/lib/when"
 
 const tools: {
   mode: Mode

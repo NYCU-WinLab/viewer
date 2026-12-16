@@ -28,19 +28,7 @@ import {
   ContextMenuTrigger,
 } from "@/components/ui/context-menu"
 import { cn } from "@/lib/utils"
-
-const when = new Intl.DateTimeFormat("zh-TW", {
-  timeZone: "Asia/Taipei",
-  month: "numeric",
-  day: "numeric",
-  hour: "2-digit",
-  minute: "2-digit",
-  hour12: false,
-})
-
-export function formatWhen(iso: string) {
-  return when.format(new Date(iso))
-}
+import { formatWhen } from "@/lib/when"
 
 /** Runs a server action and toasts its error; true when it worked. */
 async function attempt(result: Promise<{ error?: string }>) {
