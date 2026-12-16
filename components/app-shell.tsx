@@ -4,6 +4,7 @@ import * as React from "react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { MenuIcon } from "lucide-react"
+import { CountBadge } from "@/components/ui/badge"
 import { cn } from "@/lib/utils"
 
 import {
@@ -79,7 +80,12 @@ const COPYRIGHT_YEAR = new Date().getFullYear()
 //   fill       an app that is one screen, such as chat: the full width and
 //              the full height under the top corners; the page does not
 //              scroll (its panes do) and the bottom corners give way to the
-//              app's own bar
+//              app's own bar. It ends at the window's edge: what is at the
+//              bottom of a pane brings its own space (pb-edge)
+// A dock is a bar that floats over the bottom of the page in any layout, such
+// as a music player (player-bar). It takes the bottom corners' place, every
+// layout ends above it, and pb-edge grows by its height (--dock in the base),
+// so a composer or the end of a pane is never under it.
 function AppShell({
   breadcrumb = [],
   nav = [],
@@ -87,8 +93,10 @@ function AppShell({
   account,
   notice,
   layout = "column",
+  footer = true,
   corners,
   build,
+  dock,
   children,
 }: {
   breadcrumb?: Crumb[]
@@ -111,9 +119,15 @@ function AppShell({
     >
   >
   layout?: "column" | "spotlight" | "wide" | "fill"
+  /** False leaves out both bottom corners, their band and the room kept for
+   * them, so the page runs to the bottom edge of the window: a photo wall. */
+  footer?: boolean
   /** The build running, read on the server at run time (see BuildVersion).
    * Without it the corner falls back to NEXT_PUBLIC_BUILD_*. */
   build?: Build
+  /** A floating bar at the bottom of the page: one row of 40px or 48px
+   * controls, such as player-bar. */
+  dock?: React.ReactNode
   children: React.ReactNode
 }) {
   const pathname = usePathname()
@@ -135,9 +149,12 @@ function AppShell({
     nav.some((item) => item.href === href) ? href === navCurrent : matches(href)
 
   const fill = layout === "fill"
-  const showBottomLeft = !fill && corners?.bottomLeft !== false
-  const showBottomRight = !fill && corners?.bottomRight !== false
-  const bottomOff = !showBottomLeft && !showBottomRight
+  // A dock takes the bottom corners' place and the band stays behind it.
+  const corner = footer && !fill && !dock
+  const showBottomLeft = corner && corners?.bottomLeft !== false
+  const showBottomRight = corner && corners?.bottomRight !== false
+  const bottomOff = !dock && !showBottomLeft && !showBottomRight
+  const end = corner ? "pb-24" : "pb-edge"
 
   return (
     <TooltipProvider>
@@ -226,8 +243,17 @@ function AppShell({
         </div>
       )}
 
+      {dock && (
+        <div
+          data-slot="app-shell-dock"
+          className="pointer-events-none fixed inset-x-0 bottom-0 z-50 mx-auto w-full max-w-4xl px-4 pb-edge *:pointer-events-auto md:px-6"
+        >
+          {dock}
+        </div>
+      )}
+
       {fill ? (
-        <main className="flex h-svh w-full flex-col px-4 pt-16 pb-4">
+        <main className="flex h-svh w-full flex-col px-4 pt-16">
           {children}
         </main>
       ) : layout === "spotlight" ? (
@@ -235,9 +261,9 @@ function AppShell({
           <div className="w-full max-w-2xl">{children}</div>
         </main>
       ) : layout === "wide" ? (
-        <main className="w-full px-4 pt-24 pb-24">{children}</main>
+        <main className={cn("w-full px-4 pt-24", end)}>{children}</main>
       ) : (
-        <main className="mx-auto w-full max-w-4xl px-6 pt-24 pb-24">
+        <main className={cn("mx-auto w-full max-w-4xl px-6 pt-24", end)}>
           {children}
         </main>
       )}
@@ -257,14 +283,17 @@ function Notice({
   label: string
 }) {
   return (
-    <Link
-      href={href}
-      data-slot="app-shell-notice"
-      aria-label={`${count} ${label}`}
-      className="flex h-6 min-w-6 items-center justify-center rounded-full bg-primary px-2 font-medium text-primary-foreground tabular-nums outline-none focus-visible:ring-3 focus-visible:ring-ring/50 pointer-coarse:-m-2 pointer-coarse:box-content pointer-coarse:border-8 pointer-coarse:border-transparent pointer-coarse:bg-clip-padding"
-    >
-      {count > 99 ? "99+" : count}
-    </Link>
+    <CountBadge
+      count={count}
+      render={
+        <Link
+          href={href}
+          data-slot="app-shell-notice"
+          aria-label={`${count} ${label}`}
+        />
+      }
+      className="outline-none focus-visible:ring-3 focus-visible:ring-ring/50 pointer-coarse:-m-2 pointer-coarse:box-content pointer-coarse:border-8 pointer-coarse:border-transparent pointer-coarse:bg-clip-padding"
+    />
   )
 }
 
