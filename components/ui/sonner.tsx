@@ -9,12 +9,18 @@ import {
 } from "lucide-react"
 import { Toaster as Sonner, type ToasterProps } from "sonner"
 
-// Unstyled sonner, styled with the tokens only: a frosted layer-2 surface
-// with p-6 around 40px action buttons, so it takes rounded-surface.
+import { floatingClassName } from "@/lib/floating"
+import { cn } from "@/lib/utils"
+
+// Unstyled sonner, styled with the tokens only: the floating surface, with
+// the action button 4px inside it like a row in a menu. They sit above a dock
+// (app-shell) when the page has one.
 const Toaster = ({ ...props }: ToasterProps) => {
   return (
     <Sonner
       className="toaster group"
+      offset={{ bottom: "calc(1.5rem + var(--dock, 0px))" }}
+      mobileOffset={{ bottom: "calc(1rem + var(--dock, 0px))" }}
       icons={{
         success: <CircleCheckIcon className="size-4 text-success" />,
         info: <InfoIcon className="size-4 text-muted-foreground" />,
@@ -27,10 +33,9 @@ const Toaster = ({ ...props }: ToasterProps) => {
       toastOptions={{
         unstyled: true,
         classNames: {
-          toast:
-            "flex w-full items-center gap-3 rounded-surface border border-border bg-overlay p-6 text-body text-foreground shadow-lg backdrop-blur-md",
-          icon: "flex size-6 shrink-0 items-center justify-center self-start",
-          content: "flex flex-1 flex-col",
+          toast: cn(floatingClassName, "flex w-full items-center gap-1"),
+          icon: "flex size-10 shrink-0 items-center justify-center self-start",
+          content: "flex flex-1 flex-col py-2 pr-3 first:pl-3",
           title: "font-medium",
           description: "text-muted-foreground",
           actionButton:

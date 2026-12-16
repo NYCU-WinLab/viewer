@@ -2,6 +2,7 @@
 
 import * as React from "react"
 import { Popover as PopoverPrimitive } from "@base-ui/react/popover"
+import { floatingClassName } from "@/lib/floating"
 import { cn } from "@/lib/utils"
 
 const ToolbarContext =
@@ -19,10 +20,7 @@ function Toolbar({ className, ...props }: React.ComponentProps<"div">) {
         ref={ref}
         role="toolbar"
         data-slot="toolbar"
-        className={cn(
-          "flex items-center gap-1 rounded-menu border border-border bg-overlay p-1 shadow-md backdrop-blur-md",
-          className
-        )}
+        className={cn(floatingClassName, "flex items-center gap-1", className)}
         {...props}
       />
     </ToolbarContext.Provider>
@@ -62,7 +60,8 @@ function ToolbarPanelContent({
         <PopoverPrimitive.Popup
           data-slot="toolbar-panel-content"
           className={cn(
-            "flex max-h-(--available-height) w-(--anchor-width) origin-(--transform-origin) flex-col overflow-y-auto rounded-menu border border-border bg-overlay p-1 text-body text-foreground shadow-md outline-hidden backdrop-blur-md duration-overlay data-[side=bottom]:slide-in-from-top-2 data-[side=top]:slide-in-from-bottom-2 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
+            floatingClassName,
+            "flex max-h-(--available-height) w-(--anchor-width) origin-(--transform-origin) flex-col overflow-y-auto outline-hidden duration-overlay data-[side=bottom]:slide-in-from-top-2 data-[side=top]:slide-in-from-bottom-2 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
             className
           )}
           {...props}
