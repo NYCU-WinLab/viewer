@@ -311,3 +311,12 @@ export const nextcloudAgentCalls = pgTable(
   },
   (table) => [primaryKey({ columns: [table.userId, table.minute] })]
 )
+
+// Document folders still to delete from Nextcloud. A deleted document's row
+// goes first and its folder after; this row is written in the same
+// transaction as the delete, so a folder Nextcloud failed to delete is
+// retried (lib/actions/document-deletions.ts) instead of kept for good.
+export const documentFileDeletions = pgTable("document_file_deletions", {
+  documentId: uuid().primaryKey(),
+  createdAt: timestamp({ withTimezone: true }).defaultNow().notNull(),
+})
