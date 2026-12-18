@@ -81,7 +81,9 @@ export async function getDocumentFile(
 /** Deletes the document's folder with every file in it. */
 export async function deleteDocumentFiles(documentId: string) {
   const response = await dav("DELETE", path(documentId))
-  if (!response.ok && response.status !== 404) fail("DELETE", response)
+  // 207 Multi-Status: some files in the folder were not deleted.
+  if (response.status === 207 || (!response.ok && response.status !== 404))
+    fail("DELETE", response)
 }
 
 // A member's own files, through Nextcloud's OAuth 2 app: the viewer is an

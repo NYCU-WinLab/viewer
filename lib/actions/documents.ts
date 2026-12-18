@@ -6,6 +6,11 @@ import { z } from "zod"
 import { accessTo, requireAccess } from "@/lib/actions/access"
 import { memberEmail, memberUserId } from "@/lib/actions/members"
 import { type Actor, defineAction } from "@/lib/actions/define"
+import {
+  deleteFilesNow,
+  queueFileDeletion,
+  retryFileDeletions,
+} from "@/lib/actions/document-deletions"
 import { toPdf } from "@/lib/convert"
 import { db, type Db } from "@/lib/db"
 import {
@@ -200,11 +205,14 @@ export const uploadDocument = defineAction({
     try {
       if (input.documentId) await requireAccess(actor, input.documentId, "edit")
       const body = new Uint8Array(await readFile(input.file))
-      return await storeVersion(actor, {
+      const stored = await storeVersion(actor, {
         body,
         fileName: input.fileName,
         documentId: input.documentId,
       })
+      // Nextcloud just took a file: delete folders still waiting.
+      await retryFileDeletions()
+      return stored
     } finally {
       await rm(input.file, { force: true })
     }
@@ -296,9 +304,17 @@ export async function storeVersion(
   } catch (error) {
     // Inside the caller's transaction, its rollback removes the row.
     if (!input.documentId) {
-      if (!input.within)
-        await db.delete(documents).where(eq(documents.id, documentId))
-      await deleteDocumentFiles(documentId).catch(() => {})
+      if (input.within) {
+        // The caller's transaction holds a connection until it rolls back;
+        // queueing on a second one could wait on a full pool. Best effort.
+        await deleteDocumentFiles(documentId).catch(() => {})
+      } else {
+        await db.transaction(async (tx) => {
+          await tx.delete(documents).where(eq(documents.id, documentId))
+          await queueFileDeletion(tx, documentId)
+        })
+        await deleteFilesNow(documentId)
+      }
     }
     throw error
   }
@@ -340,8 +356,12 @@ export const deleteDocument = defineAction({
         sql`select pg_advisory_xact_lock(hashtext(${"document:" + id}))`
       )
       await tx.delete(documents).where(eq(documents.id, id))
+      await queueFileDeletion(tx, id)
     })
-    await deleteDocumentFiles(id)
+    // The document is gone for everyone now. A folder Nextcloud fails to
+    // delete stays queued and goes on a later retry; when this one works,
+    // Nextcloud is up, so retry the ones still waiting.
+    if (await deleteFilesNow(id)) await retryFileDeletions()
     return { id }
   },
 })
