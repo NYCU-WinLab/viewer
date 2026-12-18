@@ -16,7 +16,17 @@ export async function getSession() {
     return (await guestStillIn(session.user.id, linkId)) ? session : null
   if (!session) return null
   // A member Keycloak no longer lists as enabled is signed out here.
-  return (await isLabMember(session.user.id)) ? session : null
+  // While Keycloak cannot be reached, a valid cookie session is trusted (the
+  // check runs again once it answers); /mcp still fails closed.
+  try {
+    return (await isLabMember(session.user.id)) ? session : null
+  } catch (error) {
+    console.error(
+      "Keycloak membership check failed, trusting the session",
+      error
+    )
+    return session
+  }
 }
 
 /** The member a page acts as; sends anyone signed out to /sign-in. */
