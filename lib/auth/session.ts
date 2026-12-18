@@ -4,14 +4,19 @@ import { redirect } from "next/navigation"
 import type { Actor } from "@/lib/actions/define"
 import { auth } from "@/lib/auth"
 import { guestStillIn } from "@/lib/auth/guest"
+import { isLabMember } from "@/lib/auth/member"
 
-/** The signed-in member's session, or null. Reads cookies, so server only. */
+/** The signed-in member's or guest's session, or null. Reads cookies, so
+ * server only. */
 export async function getSession() {
   const session = await auth.api.getSession({ headers: await headers() })
   // A guest whose link was revoked or ran out is signed out here.
   const linkId = session?.user.guestLinkId
-  if (linkId && !(await guestStillIn(session.user.id, linkId))) return null
-  return session
+  if (linkId)
+    return (await guestStillIn(session.user.id, linkId)) ? session : null
+  if (!session) return null
+  // A member Keycloak no longer lists as enabled is signed out here.
+  return (await isLabMember(session.user.id)) ? session : null
 }
 
 /** The member a page acts as; sends anyone signed out to /sign-in. */
