@@ -59,7 +59,7 @@ export function SheetView({
           )}
           {missing.length > 0 && (
             <p className="text-muted-foreground">
-              這個檔案有{missing.join("和")}，Viewer 不顯示
+              未顯示：{missing.join("、")}
             </p>
           )}
         </div>
@@ -332,9 +332,7 @@ function SheetGrid({
             for (let r = rows[0]; r < rows[1]; r++)
               for (let c = cols[0]; c < cols[1]; c++) {
                 if (!widths[c] || covered.has(`${r} ${c}`)) continue
-                cells.push(
-                  cellBox(`${r} ${c}`, r, c, widths[c], ROW, clip)
-                )
+                cells.push(cellBox(`${r} ${c}`, r, c, widths[c], ROW, clip))
               }
             for (const [r1, c1, r2, c2] of visibleMerges)
               // A merge belongs to the pane of its first cell.
@@ -366,7 +364,7 @@ function SheetGrid({
                     ? Math.max(0, w - gutter)
                     : pane.frozenCols
                       ? frozenW
-                    : Math.max(0, w - gutter - frozenW),
+                      : Math.max(0, w - gutter - frozenW),
                   height: pane.frozenRows
                     ? frozenH
                     : Math.max(0, h - HEAD - frozenH),
