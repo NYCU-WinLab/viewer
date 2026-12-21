@@ -7,27 +7,22 @@ import { nextCookies } from "better-auth/next-js"
 import { genericOAuth, jwt } from "better-auth/plugins"
 
 import { memberSignIn } from "@/lib/auth/member-sign-in"
+import { baseURL, mcpResource } from "@/lib/auth/resource"
 import { db } from "@/lib/db"
 import * as schema from "@/lib/db/schema"
 
-// Required at run time. next build imports this module to collect routes,
-// so only that phase gets a placeholder.
-const baseURL =
-  process.env.BETTER_AUTH_URL ??
-  (process.env.NEXT_PHASE === "phase-production-build"
-    ? "http://localhost:3000"
-    : undefined)
-if (!baseURL) throw new Error("BETTER_AUTH_URL is not set")
-
-/** The MCP endpoint, as clients request it and tokens carry it in aud. */
-export const mcpResource = new URL("/mcp", baseURL).toString()
+export { mcpResource }
 
 // Keycloak (auth.winlab.tw, realm winlab) is the only way in: there are no
-// passwords here. The viewer is also the OAuth 2.1 authorization server for
-// MCP clients, so a lab-wide Keycloak never has to open client registration.
+// passwords here. Better Auth's own MCP authorization server (mcp, cimd)
+// only serves clients that connected before the move to Keycloak: new MCP
+// sign-ins go through /oauth/* (lib/auth/mcp-oauth.ts).
 export const auth = betterAuth({
   baseURL,
   secret: process.env.BETTER_AUTH_SECRET,
+  // An error from Better Auth's own endpoints (an MCP client still signing in
+  // the old way) lands on a page that says to connect again.
+  onAPIError: { errorURL: new URL("/oauth/error", baseURL).toString() },
   database: drizzleAdapter(db, { provider: "pg", schema }),
   // A function, not "uuid": with "uuid" the adapter swaps out ids Better
   // Auth sets on purpose (replay-store keys), and replay checks never fire.

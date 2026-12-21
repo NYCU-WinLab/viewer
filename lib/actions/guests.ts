@@ -142,6 +142,7 @@ export const revokeGuestLink = defineAction({
   description:
     "Stops a guest link from working, by its id from list_guest_links: nobody new comes in, and guests who came in through it lose the document at once. Needs edit access to its document.",
   kind: "mutation",
+  destructive: true,
   input: z.object({ linkId: id }),
   run: async (actor, input) => {
     const [link] = await db

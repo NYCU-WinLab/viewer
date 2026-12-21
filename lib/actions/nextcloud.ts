@@ -110,6 +110,7 @@ export const unlinkNextcloud = defineAction({
   description:
     "Forgets the member's Nextcloud tokens and turns off agent reading. Documents already imported stay, with the same access.",
   kind: "mutation",
+  destructive: true,
   input: z.object({}),
   run: async (actor) => {
     await db.transaction(async (tx) => {
