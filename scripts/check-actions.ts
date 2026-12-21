@@ -57,9 +57,15 @@ for (const action of actions) {
     /^(delete|remove|rename|edit|unshare|revoke|unlink)_/.test(action.name) &&
     !action.destructive
   )
-    problems.push(
-      `${action.name}: set destructive: true (MCP hints and confirm)`
-    )
+    problems.push(`${action.name}: set destructive: true (the MCP hint)`)
+  if (action.confirm && !action.destructive)
+    problems.push(`${action.name}: confirm is for a destructive mutation`)
+  if (
+    action.kind === "mutation" &&
+    /^(delete|purge|forget)_/.test(action.name) &&
+    !action.confirm
+  )
+    problems.push(`${action.name}: a delete needs confirm: true`)
   if (
     action.mcpExcludedBecause !== undefined &&
     !action.mcpExcludedBecause.trim()

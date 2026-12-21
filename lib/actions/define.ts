@@ -35,6 +35,10 @@ export type Action<
    * (delete, rename, edit, unshare, revoke, unlink). MCP marks it
    * destructive. */
   destructive?: true
+  /** Over MCP the tool takes 2 calls: dry_run: true returns a preview and a
+   * confirm code, and only a call with the same arguments and that code
+   * runs (lib/mcp/confirm.ts, the portal's shape). Pages run it directly. */
+  confirm?: true
   input: Input
   run: (actor: Actor, input: z.infer<Input>) => Promise<Output>
   /** Set only to keep it off MCP, with the reason. */
