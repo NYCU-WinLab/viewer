@@ -30,4 +30,4 @@ viewer.winlab.tw: lab members read PDF, Word and PowerPoint documents together, 
 
 ## Verify
 
-`bun run typecheck && bun run lint && bun run format:check && bun run tokens:check && bun run registry:check && bun run actions:check && bun test lib/article lib/auth lib/nextcloud.test.ts lib/actions/nextcloud-files.test.ts && bun run build`. Build and run on the sandbox, not the MacBook (`~/p/NYCU-WinLab/viewer/kit/README.md`).
+`bun run typecheck && bun run lint && bun run format:check && bun run tokens:check && bun run registry:check && bun run actions:check && bun test lib/article lib/auth lib/nextcloud.test.ts lib/cloud.test.ts lib/actions/nextcloud-files.test.ts && bun run build`. Build and run on the sandbox, not the MacBook (`~/p/NYCU-WinLab/viewer/kit/README.md`).
