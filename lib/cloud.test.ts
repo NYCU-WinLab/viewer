@@ -13,6 +13,10 @@ let keycloak: { status: number; body: object } = { status: 200, body: {} }
 let fileBody = Buffer.from("%PDF-1.4 hello")
 let fileSha = createHash("sha256").update(fileBody).digest("hex")
 let portalStatus = 200
+let lastCredentials: { basic: string | null; clientId: string | null } = {
+  basic: null,
+  clientId: null,
+}
 
 const jwt = (claims: object) =>
   `e30.${Buffer.from(JSON.stringify(claims)).toString("base64url")}.sig`
@@ -22,7 +26,12 @@ const server = Bun.serve({
   async fetch(request) {
     const url = new URL(request.url)
     if (url.pathname.endsWith("/protocol/openid-connect/token")) {
-      seen.push(`token ${(await request.formData()).get("grant_type")}`)
+      const form = await request.formData()
+      seen.push(`token ${form.get("grant_type")}`)
+      lastCredentials = {
+        basic: request.headers.get("authorization"),
+        clientId: form.get("client_id") as string | null,
+      }
       return Response.json(keycloak.body, { status: keycloak.status })
     }
     if (url.pathname.startsWith("/api/actions/")) {
@@ -160,4 +169,27 @@ test("only lib/cloud.ts calls the portal's actions with a cloud token", async ()
       callers.push(file)
   // lib/portal.ts sends invitations with the viewer's own service key.
   expect(callers.sort()).toEqual(["lib/cloud.ts", "lib/portal.ts"])
+})
+
+test("a public application names itself; a confidential one sends its secret", async () => {
+  keycloak = {
+    status: 200,
+    body: {
+      access_token: jwt({ sub: "s1" }),
+      refresh_token: "r",
+      scope: "openid portal-cloud",
+    },
+  }
+  await cloud.refreshToken("r")
+  expect(lastCredentials.basic).toStartWith("Basic ")
+  expect(lastCredentials.clientId).toBeNull()
+  delete process.env.CLOUD_CLIENT_SECRET
+  try {
+    expect(cloud.canLinkCloud()).toBe(true)
+    await cloud.refreshToken("r")
+    expect(lastCredentials.basic).toBeNull()
+    expect(lastCredentials.clientId).toBe("viewer-cloud")
+  } finally {
+    process.env.CLOUD_CLIENT_SECRET = "secret"
+  }
 })

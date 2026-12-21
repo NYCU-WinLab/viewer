@@ -7,8 +7,10 @@ import { decodeJwt } from "jose"
 // the scope cloud: the member consents once at Keycloak, and the token runs
 // only the portal's cloud actions on /api/actions, with that member's own
 // access, quota and file log (portal issue 721). The viewer holds no key to
-// the file service. CLOUD_CLIENT_ID and CLOUD_CLIENT_SECRET come from the
-// environment; without them the cloud cannot be linked.
+// the file service. CLOUD_CLIENT_ID comes from the environment, and
+// CLOUD_CLIENT_SECRET when the application is confidential; a public one
+// relies on S256 PKCE and its exact redirect. Without an id the cloud
+// cannot be linked.
 
 const issuer = () => process.env.KEYCLOAK_ISSUER!.replace(/\/$/, "")
 const portal = () =>
@@ -16,15 +18,13 @@ const portal = () =>
 const site = () => (process.env.BETTER_AUTH_URL ?? "").replace(/\/$/, "")
 
 export const canLinkCloud = () =>
-  !!process.env.CLOUD_CLIENT_ID &&
-  !!process.env.CLOUD_CLIENT_SECRET &&
-  !!process.env.KEYCLOAK_ISSUER
+  !!process.env.CLOUD_CLIENT_ID && !!process.env.KEYCLOAK_ISSUER
 
 function client() {
   if (!canLinkCloud()) throw new Error("雲端連結還沒設定")
   return {
     id: process.env.CLOUD_CLIENT_ID!,
-    secret: process.env.CLOUD_CLIENT_SECRET!,
+    secret: process.env.CLOUD_CLIENT_SECRET || null,
     redirectUri: `${site()}/cloud/callback`,
   }
 }
@@ -82,15 +82,37 @@ export type CloudToken = {
   sub: string
 }
 
+/** How the viewer names itself at Keycloak's token and revoke endpoints:
+ * a confidential client with its secret, a public one by its id. */
+function credentials(): {
+  headers: Record<string, string>
+  fields: Record<string, string>
+} {
+  const { id, secret } = client()
+  return secret
+    ? {
+        headers: {
+          authorization: `Basic ${Buffer.from(`${encodeURIComponent(id)}:${encodeURIComponent(secret)}`).toString("base64")}`,
+        },
+        fields: {},
+      }
+    : { headers: {}, fields: { client_id: id } }
+}
+
 async function token(params: Record<string, string>): Promise<CloudToken> {
-  const { id, secret, redirectUri } = client()
+  const { redirectUri } = client()
+  const { headers, fields } = credentials()
   const response = await fetch(`${issuer()}/protocol/openid-connect/token`, {
     method: "POST",
     headers: {
       "content-type": "application/x-www-form-urlencoded",
-      authorization: `Basic ${Buffer.from(`${encodeURIComponent(id)}:${encodeURIComponent(secret)}`).toString("base64")}`,
+      ...headers,
     },
-    body: new URLSearchParams({ ...params, redirect_uri: redirectUri }),
+    body: new URLSearchParams({
+      ...params,
+      ...fields,
+      redirect_uri: redirectUri,
+    }),
     signal: AbortSignal.timeout(15_000),
   })
   if (response.status === 400) {
@@ -149,14 +171,15 @@ export const refreshToken = (refresh: string) =>
 /** Ends the member's consent session at Keycloak. Best effort: the row is
  * gone either way, and an unused refresh token expires by itself. */
 export async function revokeToken(refresh: string) {
-  const { id, secret } = client()
+  const { headers, fields } = credentials()
   await fetch(`${issuer()}/protocol/openid-connect/revoke`, {
     method: "POST",
     headers: {
       "content-type": "application/x-www-form-urlencoded",
-      authorization: `Basic ${Buffer.from(`${encodeURIComponent(id)}:${encodeURIComponent(secret)}`).toString("base64")}`,
+      ...headers,
     },
     body: new URLSearchParams({
+      ...fields,
       token: refresh,
       token_type_hint: "refresh_token",
     }),
