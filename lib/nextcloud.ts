@@ -47,7 +47,9 @@ function fail(action: string, response: Response): never {
   throw new Error(`Nextcloud ${action} failed: ${response.status}`)
 }
 
-/** Stores files of one document, creating its folder first. */
+/** Stores files of one document, creating its folder first. Up to 6 at
+ * once (a sheet has dozens of chunks), each in the order given: the first
+ * file starts first and the last starts last. */
 export async function putDocumentFiles(
   documentId: string,
   files: { name: string; body: Uint8Array; type: string }[],
@@ -56,7 +58,7 @@ export async function putDocumentFiles(
   const folder = await dav("MKCOL", path(documentId), signalOf(timeoutMs))
   // 405: the folder is already there.
   if (!folder.ok && folder.status !== 405) fail("MKCOL", folder)
-  for (const file of files) {
+  const put = async (file: (typeof files)[number]) => {
     const response = await dav("PUT", path(documentId, file.name), {
       body: file.body as BodyInit,
       headers: { "content-type": file.type },
@@ -64,6 +66,14 @@ export async function putDocumentFiles(
     })
     if (!response.ok) fail("PUT", response)
   }
+  // The last file marks the set complete, so it waits for the others.
+  const [last, ...rest] = [...files].reverse()
+  let next = rest.length - 1
+  const lane = async () => {
+    while (next >= 0) await put(rest[next--])
+  }
+  await Promise.all(Array.from({ length: Math.min(6, rest.length) }, lane))
+  if (last) await put(last)
 }
 
 /** Streams one file, or null when it is not there. */

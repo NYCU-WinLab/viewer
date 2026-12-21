@@ -29,13 +29,19 @@ export type GridDocument = {
   name: string
   ownerName: string
   access: "owner" | "edit" | "comment" | "view"
-  kind: "pdf" | "docx" | "pptx"
+  kind: "pdf" | "docx" | "pptx" | "xlsx" | "csv"
   latestVersion: number
   openMarks: number
   updatedAt: string
 }
 
-const kinds = { pdf: "PDF", docx: "Word", pptx: "PowerPoint" } as const
+const kinds = {
+  pdf: "PDF",
+  docx: "Word",
+  pptx: "PowerPoint",
+  xlsx: "Excel",
+  csv: "CSV",
+} as const
 const roles = {
   owner: "擁有者",
   edit: "可管理",

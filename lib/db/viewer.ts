@@ -54,7 +54,7 @@ export const documents = pgTable(
   ]
 )
 
-export type DocumentKind = "pdf" | "docx" | "pptx"
+export type DocumentKind = "pdf" | "docx" | "pptx" | "xlsx" | "csv"
 
 export const documentVersions = pgTable(
   "document_versions",

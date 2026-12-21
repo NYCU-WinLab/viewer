@@ -4,6 +4,7 @@ import { z } from "zod"
 
 import { requireAccess } from "@/lib/actions/access"
 import { type Actor, defineAction, isGuest } from "@/lib/actions/define"
+import { isSheet } from "@/lib/actions/documents"
 import { db } from "@/lib/db"
 import {
   annotations,
@@ -162,7 +163,7 @@ export const addAnnotation = defineAction({
   name: "add_annotation",
   title: "新增標記",
   description:
-    "Marks one page of a document version: highlight (rects over text, with its quote), box (one rect) or pen (a stroke of points). Coordinates are page fractions from the top left. In the article view a highlight is instead text: {block, lang (en or zh), start, end}, character offsets into one block of get_article (its English text or its Chinese translation), with page the block's page. An optional first comment starts its sticky note. Needs comment access.",
+    "Marks one page of a document version: highlight (rects over text, with its quote), box (one rect) or pen (a stroke of points). Coordinates are page fractions from the top left. In the article view a highlight is instead text: {block, lang (en or zh), start, end}, character offsets into one block of get_article (its English text or its Chinese translation), with page the block's page. An optional first comment starts its sticky note. Needs comment access. A sheet (xlsx, csv) takes no marks.",
   kind: "mutation",
   guests: true,
   input: z.object({
@@ -181,7 +182,7 @@ export const addAnnotation = defineAction({
     if ("text" in input.geometry && input.tool !== "highlight")
       throw new Error("文章裡只能用螢光筆")
     const [version] = await db
-      .select({ id: documentVersions.id })
+      .select({ id: documentVersions.id, kind: documentVersions.kind })
       .from(documentVersions)
       .where(
         and(
@@ -190,6 +191,7 @@ export const addAnnotation = defineAction({
         )
       )
     if (!version) throw new Error("找不到這個版本")
+    if (isSheet(version.kind)) throw new Error("試算表只能檢視，不能標記")
     return db.transaction(async (tx) => {
       const [mark] = await tx
         .insert(annotations)

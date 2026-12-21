@@ -24,13 +24,13 @@ import { seal, unseal } from "@/lib/seal"
 
 // The lab's own cloud (portal.winlab.tw/cloud): link it once (Keycloak
 // consent through /cloud/connect), then browse its folders and open a PDF,
-// Word or PowerPoint file as a document. The viewer reads the cloud with
+// Word, PowerPoint, Excel or CSV file as a document. The viewer reads the cloud with
 // the member's own access and never writes to it. A cloud file never
 // changes (a new upload is a new file), so it binds to one document by its
 // id at import and needs no version check. Who may open the document is
 // decided here, like any other.
 
-const KINDS = /\.(pdf|docx|pptx)$/i
+const KINDS = /\.(pdf|docx|pptx|xlsx|csv)$/i
 const id = z.uuid().transform((value) => value.toLowerCase())
 
 export const cloudStatus = defineAction({
@@ -128,7 +128,7 @@ export const listCloudFiles = defineAction({
   name: "list_cloud_files",
   title: "雲端檔案",
   description:
-    "One folder of the member's lab cloud (portal.winlab.tw/cloud): its folders and the PDF, Word and PowerPoint files the viewer can open, each with id, name, kind, size and modified time. folder null (default) is the top of the member's own files; \"shared\" lists what others shared with them (with owner). trail is the way down to the folder. Needs a linked cloud (cloud_status).",
+    "One folder of the member's lab cloud (portal.winlab.tw/cloud): its folders and the PDF, Word, PowerPoint, Excel (xlsx) and CSV files the viewer can open, each with id, name, kind, size and modified time. folder null (default) is the top of the member's own files; \"shared\" lists what others shared with them (with owner). trail is the way down to the folder. Needs a linked cloud (cloud_status).",
   kind: "query",
   input: z.object({
     folder: z
@@ -153,7 +153,7 @@ export const importCloudFile = defineAction({
   name: "import_cloud_file",
   title: "從雲端打開",
   description:
-    "Opens a PDF, Word or PowerPoint file from the member's lab cloud by its id (from list_cloud_files) as a document the member owns. A cloud file is bound to one document: opening it again opens that document when the member has access to it in the viewer, and is refused otherwise (its owner shares it with share_document). With documentId the file becomes the next version of that document instead (needs edit access). Returns the document id, its version and unchanged when nothing new was stored.",
+    "Opens a PDF, Word, PowerPoint, Excel (xlsx) or CSV file from the member's lab cloud by its id (from list_cloud_files) as a document the member owns. A cloud file is bound to one document: opening it again opens that document when the member has access to it in the viewer, and is refused otherwise (its owner shares it with share_document). With documentId the file becomes the next version of that document instead (needs edit access). Returns the document id, its version and unchanged when nothing new was stored.",
   kind: "mutation",
   input: z.object({ id, documentId: id.optional() }),
   run: async (actor, input) => {
@@ -161,7 +161,7 @@ export const importCloudFile = defineAction({
     return withCloud(actor, async (token) => {
       const info = await cloudFileInfo(token, input.id)
       if (info.kind !== "file" || !KINDS.test(info.name))
-        throw new Error("只能打開 PDF、Word 或 PowerPoint")
+        throw new Error("只能打開 PDF、Word、PowerPoint、Excel 或 CSV")
       if (info.size > MAX_DOCUMENT_BYTES) throw new Error("檔案太大")
       const store = async (documentId?: string, within?: Tx) => {
         const file = await downloadCloudFile(

@@ -33,7 +33,7 @@ jobs:
       - run: bun run tokens:check
       - run: bun run registry:check
       - run: bun run actions:check
-      - run: bun test lib/article lib/auth lib/nextcloud.test.ts lib/cloud.test.ts lib/actions/nextcloud-files.test.ts
+      - run: bun test lib/article lib/auth lib/nextcloud.test.ts lib/cloud.test.ts lib/actions/nextcloud-files.test.ts lib/sheet
 
   # Builds the images once, runs deploy/smoke.sh against them and pushes
   # them as candidate-<tree>. promote makes them tree-<tree> once every job

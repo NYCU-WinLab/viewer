@@ -22,6 +22,7 @@ import {
   unshareDocument,
   uploadDocument,
 } from "@/lib/actions/documents"
+import { getWorkbook, readSheet } from "@/lib/actions/sheets"
 import {
   createGuestLink,
   guestLinkInfo,
@@ -74,6 +75,8 @@ export const actions: Action[] = [
   unshareDocument,
   getArticle,
   readArticle,
+  getWorkbook,
+  readSheet,
   listAnnotations,
   addAnnotation,
   deleteAnnotation,

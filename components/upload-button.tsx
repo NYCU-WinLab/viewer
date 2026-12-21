@@ -20,7 +20,7 @@ import {
 } from "@/components/ui/dialog"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 
-export const ACCEPT = ".pdf,.docx,.pptx"
+export const ACCEPT = ".pdf,.docx,.pptx,.xlsx,.csv"
 const MAX_BYTES = 100 * 1024 * 1024
 
 /** Sends one file to /api/upload; a documentId makes it a new version. */
@@ -104,7 +104,7 @@ function ComputerUpload({
         value={files}
         onValueChange={setFiles}
         accept={ACCEPT}
-        acceptLabel="PDF、Word、PowerPoint"
+        acceptLabel="PDF、Word、PowerPoint、Excel、CSV"
         maxSize={MAX_BYTES}
         disabled={busy}
       />

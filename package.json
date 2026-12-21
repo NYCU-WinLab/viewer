@@ -4,7 +4,8 @@
   "private": true,
   "scripts": {
     "dev": "bun scripts/copy-pdfjs.ts && next dev",
-    "build": "bun scripts/copy-pdfjs.ts && next build",
+    "build": "bun scripts/copy-pdfjs.ts && next build && bun run build:sheet",
+    "build:sheet": "bun build scripts/sheet-worker.ts --target node --outfile sheet-worker.mjs",
     "start": "next start",
     "lint": "eslint",
     "typecheck": "next typegen && tsc --noEmit",
@@ -42,6 +43,7 @@
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "sonner": "^2.0.8",
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz",
     "zod": "^4.6.5"
   },
   "devDependencies": {
