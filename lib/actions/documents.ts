@@ -221,7 +221,7 @@ function isPdf(bytes: Uint8Array) {
  * of one (the caller has checked edit access). docx and pptx become PDF
  * first. A file from Nextcloud keeps where it came from, so importing it
  * again finds this document. Used by upload_document and
- * import_nextcloud_file. With within, every row is written in that
+ * import_nextcloud_file and import_cloud_file. With within, every row is written in that
  * transaction (the caller's, holding its locks), never on a second
  * connection that would wait for them.
  */
@@ -233,6 +233,8 @@ export async function storeVersion(
     fileName: string
     documentId?: string
     nextcloud?: { user: string; path: string; etag: string; fileId: string }
+    /** The lab cloud file it came from (import_cloud_file). */
+    cloud?: { fileId: string }
   }
 ) {
   const { body } = input
@@ -255,6 +257,7 @@ export async function storeVersion(
           nextcloudUser: input.nextcloud?.user,
           nextcloudPath: input.nextcloud?.path,
           nextcloudFileId: input.nextcloud?.fileId,
+          cloudFileId: input.cloud?.fileId,
         })
         .returning({ id: documents.id })
     )[0].id

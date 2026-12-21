@@ -7,6 +7,7 @@ import { toast } from "sonner"
 import { fromArxiv } from "@/app/actions"
 import { cornerLinkClassName } from "@/components/app-shell"
 import { FileUpload } from "@/components/file-upload"
+import { CloudPicker } from "@/components/cloud-picker"
 import { NextcloudPicker } from "@/components/nextcloud-picker"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -39,7 +40,7 @@ export async function uploadFile(file: File, documentId?: string) {
   return result as { id: string; version: number }
 }
 
-/** Where the file comes from: this computer or the member's Nextcloud,
+/** Where the file comes from: this computer, the lab cloud or Nextcloud,
  * for a new document or, with documentId, a new version. */
 export function UploadForm({
   documentId,
@@ -52,11 +53,15 @@ export function UploadForm({
     <Tabs defaultValue="computer" className="flex flex-col gap-6">
       <TabsList>
         <TabsTrigger value="computer">這台電腦</TabsTrigger>
+        <TabsTrigger value="cloud">雲端</TabsTrigger>
         <TabsTrigger value="nextcloud">Nextcloud</TabsTrigger>
         {!documentId && <TabsTrigger value="arxiv">arXiv</TabsTrigger>}
       </TabsList>
       <TabsContent value="computer">
         <ComputerUpload documentId={documentId} onDone={onDone} />
+      </TabsContent>
+      <TabsContent value="cloud">
+        <CloudPicker documentId={documentId} onDone={onDone} />
       </TabsContent>
       <TabsContent value="nextcloud">
         <NextcloudPicker documentId={documentId} onDone={onDone} />

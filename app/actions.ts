@@ -35,6 +35,12 @@ import {
   unlinkNextcloud,
 } from "@/lib/actions/nextcloud"
 import { setNextcloudAgentAccess } from "@/lib/actions/nextcloud-files"
+import {
+  cloudStatus,
+  importCloudFile,
+  listCloudFiles,
+  unlinkCloud,
+} from "@/lib/actions/cloud"
 import { translateText } from "@/lib/actions/translate"
 import { requireActor } from "@/lib/auth/session"
 
@@ -86,6 +92,12 @@ export const loadNextcloudFiles = async (input: unknown) =>
 export const importFromNextcloud = async (input: unknown) =>
   call(importNextcloudFile, input)
 export const unlinkFromNextcloud = async () => call(unlinkNextcloud, {})
+export const loadCloudStatus = async () => call(cloudStatus, {})
+export const loadCloudFiles = async (input: unknown) =>
+  call(listCloudFiles, input)
+export const importFromCloud = async (input: unknown) =>
+  call(importCloudFile, input)
+export const unlinkFromCloud = async () => call(unlinkCloud, {})
 export const setAgentAccess = async (input: unknown) =>
   call(setNextcloudAgentAccess, input)
 export const checkNextcloud = async (input: unknown) =>
