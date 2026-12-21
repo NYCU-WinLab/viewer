@@ -31,6 +31,8 @@ export const createGuestLink = defineAction({
   description:
     "Makes a link that lets someone without a lab account open one document until it expires after hours (1, 24 or 168), as view (read only) or comment (also mark and write sticky notes). Needs edit access. label says who it is for. email, when given, is mailed the link from the lab's address through portal.winlab.tw; mailed says whether that worked and mailError why not (the link is made either way). The secret in the returned url is the password: give the whole link to the guest only; it cannot be shown again.",
   kind: "mutation",
+  destructive: true,
+  confirm: true,
   input: z.object({
     id,
     role: z.enum(["view", "comment"]),

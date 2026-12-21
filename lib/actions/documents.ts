@@ -392,6 +392,7 @@ export const deleteDocument = defineAction({
     "Deletes a document the member owns, with every version, mark and comment. Cannot be undone.",
   kind: "mutation",
   destructive: true,
+  confirm: true,
   input: z.object({ id }),
   run: async (actor, { id }) => {
     await requireAccess(actor, id, "owner")
@@ -465,6 +466,7 @@ export const shareDocument = defineAction({
     "Shares a document with a lab member (id from list_members) as view, comment or edit, or changes their role. Needs edit access; only the owner can hand out edit or change an editor's role. A member who had no access is mailed a link to the document from the lab's address through portal.winlab.tw; mailed says whether that worked and mailError why not (the share holds either way). A role change sends no mail, nor does sharing again within a day of the last mail to that member about this document.",
   kind: "mutation",
   destructive: true,
+  confirm: true,
   input: z.object({ id, memberId: z.string().min(1), role }),
   run: async (actor, input) => {
     const before = await requireAccess(actor, input.id, "edit")

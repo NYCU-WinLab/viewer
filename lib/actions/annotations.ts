@@ -227,6 +227,7 @@ export const deleteAnnotation = defineAction({
     "Deletes a mark and its sticky note. Anyone with edit access can. Its author with comment access can only while no one else has replied, since the replies go with it.",
   kind: "mutation",
   destructive: true,
+  confirm: true,
   guests: true,
   input: z.object({ id: uuid }),
   run: async (actor, { id }) => {
@@ -357,6 +358,7 @@ export const deleteComment = defineAction({
     "Deletes one of the member's own comments from a sticky note, with its earlier wordings. Other members' comments cannot be deleted.",
   kind: "mutation",
   destructive: true,
+  confirm: true,
   guests: true,
   input: z.object({ id: uuid }),
   run: async (actor, { id }) => {
