@@ -2,14 +2,17 @@ import { spawn } from "node:child_process"
 import { Readable } from "node:stream"
 
 import { runAction } from "@/lib/actions/define"
-import { getDocumentPdf } from "@/lib/actions/documents"
+import { chunkFile, getDocumentPdf } from "@/lib/actions/documents"
 import { getSession } from "@/lib/auth/session"
 import { getDocumentFile } from "@/lib/nextcloud"
+import { sheetCover } from "@/lib/sheet/cover"
+import type { Cell, WorkbookInfo } from "@/lib/sheet/parse"
 
 // The first page of one version as a JPEG, for the cover on the home page.
 // Same checks and cache rule as the PDF route: access can change, so the
 // browser revalidates (no-cache with an ETag) and a 304 skips the render.
-// pdftoppm (poppler) draws the page; nothing is stored.
+// pdftoppm (poppler) draws the page; nothing is stored. A sheet's cover is
+// its first rows as an SVG.
 export async function GET(
   request: Request,
   { params }: RouteContext<"/files/[id]/[version]/cover">
@@ -35,6 +38,24 @@ export async function GET(
   }
   if (request.headers.get("if-none-match") === etag)
     return new Response(null, { status: 304, headers: cache })
+  if (found.sheet) {
+    const workbook = await getDocumentFile(id, found.file)
+    const info = (await workbook?.json()) as WorkbookInfo | undefined
+    const first = info?.sheets[0]
+    const chunk = first?.chunks
+      ? await getDocumentFile(id, chunkFile(number, 0, 0))
+      : null
+    const rows = ((await chunk?.json()) ?? []) as Cell[][]
+    if (!first) return new Response("Not found", { status: 404 })
+    return new Response(sheetCover(first, rows), {
+      headers: {
+        "content-type": "image/svg+xml",
+        "content-security-policy":
+          "default-src 'none'; style-src 'unsafe-inline'",
+        ...cache,
+      },
+    })
+  }
   const pdf = await getDocumentFile(id, found.file)
   if (!pdf?.body) return new Response("Not found", { status: 404 })
   const image = await firstPage(pdf.body).catch(() => null)

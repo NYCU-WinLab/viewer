@@ -38,7 +38,7 @@ const megabytes = (bytes: number) =>
     : `${Math.max(1, Math.round(bytes / 1024))} KB`
 
 // The member's Nextcloud files, one folder at a time: folders open, a
-// PDF, Word or PowerPoint file imports (a new document, or with documentId
+// PDF, Word, PowerPoint, Excel or CSV file imports (a new document, or with documentId
 // the next version). Not linked yet: one button to link.
 export function NextcloudPicker({
   documentId,

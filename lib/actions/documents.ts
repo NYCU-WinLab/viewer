@@ -18,6 +18,8 @@ import {
   user,
 } from "@/lib/db/schema"
 import { deleteDocumentFiles, putDocumentFiles } from "@/lib/nextcloud"
+import { SHEET_LIMITS } from "@/lib/sheet/parse"
+import { readWorkbook } from "@/lib/sheet/run"
 import { canMail, sendInvitation } from "@/lib/portal"
 
 /** A transaction, as drizzle hands it to db.transaction's callback. */
@@ -31,9 +33,22 @@ const id = z.uuid("文件 id 格式不對").transform((value) => value.toLowerCa
 /** The kind of an upload, from its name; anything else is refused. */
 export function kindOf(fileName: string): DocumentKind {
   const extension = fileName.split(".").pop()?.toLowerCase()
-  if (extension === "pdf" || extension === "docx" || extension === "pptx")
+  if (
+    extension === "pdf" ||
+    extension === "docx" ||
+    extension === "pptx" ||
+    extension === "xlsx" ||
+    extension === "csv"
+  )
     return extension
-  throw new Error("只收 PDF、Word(.docx)和 PowerPoint(.pptx)")
+  throw new Error(
+    "只收 PDF、Word(.docx)、PowerPoint(.pptx)、Excel(.xlsx)和 CSV"
+  )
+}
+
+/** A sheet is shown as cells, not as PDF pages, and takes no marks. */
+export function isSheet(kind: DocumentKind): kind is "xlsx" | "csv" {
+  return kind === "xlsx" || kind === "csv"
 }
 
 /** The name a document gets from its first file: the file name without
@@ -50,11 +65,25 @@ export function pdfFile(number: number) {
   return `v${number}.pdf`
 }
 
+/** A sheet version's workbook: its sheets, sizes, widths, merges, panes. */
+export function workbookFile(number: number) {
+  return `v${number}-sheets.json`
+}
+
+/** One chunk of rows of one sheet of a sheet version. */
+export function chunkFile(number: number, sheet: number, chunk: number) {
+  return `v${number}-sheet-${sheet}-${chunk}.json`
+}
+
+/** The files of a sheet version that /files serves: v<n>-sheets.json and
+ * v<n>-sheet-<sheet>-<chunk>.json. */
+export const sheetFileName = /^v(\d+)-(sheets|sheet-\d+-\d+)\.json$/
+
 export const listDocuments = defineAction({
   name: "list_documents",
   title: "文件清單",
   description:
-    "Documents the member can open: their own and those shared with them, newest change first. Each has id, name, owner name, the member's access (owner, edit, comment or view), the latest version number and file kind (pdf, docx, pptx), and how many marks are still open.",
+    "Documents the member can open: their own and those shared with them, newest change first. Each has id, name, owner name, the member's access (owner, edit, comment or view), the latest version number and file kind (pdf, docx, pptx, xlsx, csv), and how many marks are still open.",
   kind: "query",
   input: z.object({}),
   run: async (actor) => {
@@ -219,7 +248,7 @@ function isPdf(bytes: Uint8Array) {
 /**
  * Stores a file as a new document, or with documentId as the next version
  * of one (the caller has checked edit access). docx and pptx become PDF
- * first. A file from Nextcloud keeps where it came from, so importing it
+ * first; xlsx and csv are read into a workbook and chunks of rows. A file from Nextcloud keeps where it came from, so importing it
  * again finds this document. Used by upload_document and
  * import_nextcloud_file and import_cloud_file. With within, every row is written in that
  * transaction (the caller's, holding its locks), never on a second
@@ -240,8 +269,20 @@ export async function storeVersion(
   const { body } = input
   const kind = kindOf(input.fileName)
   if (body.byteLength > MAX_DOCUMENT_BYTES) throw new Error("檔案太大")
-  const pdf = kind === "pdf" ? body : await toPdf(kind, body)
-  if (!isPdf(pdf)) throw new Error("這不是有效的 PDF 檔案")
+  if (isSheet(kind) && body.byteLength > SHEET_LIMITS.bytes)
+    throw new Error(
+      `試算表最大 ${SHEET_LIMITS.bytes / 1024 / 1024} MB，這個檔案太大`
+    )
+  // A sheet is read into cells once, here; everything else becomes a PDF.
+  const sheet = isSheet(kind)
+    ? await readWorkbook(kind, body, baseName(input.fileName))
+    : null
+  const pdf = isSheet(kind)
+    ? null
+    : kind === "pdf"
+      ? body
+      : await toPdf(kind, body)
+  if (pdf && !isPdf(pdf)) throw new Error("這不是有效的 PDF 檔案")
 
   // A new document gets its row first (with no version yet, so nobody
   // lists it), then the files, then the version.
@@ -273,6 +314,11 @@ export async function storeVersion(
         })
         .where(eq(documents.id, documentId))
         .returning({ number: documents.latestVersion })
+      const json = (name: string, text: string) => ({
+        name,
+        body: new TextEncoder().encode(text),
+        type: "application/json",
+      })
       await putDocumentFiles(documentId, [
         ...(kind === "pdf"
           ? []
@@ -283,7 +329,18 @@ export async function storeVersion(
                 type: "application/octet-stream",
               },
             ]),
-        { name: pdfFile(doc.number), body: pdf, type: "application/pdf" },
+        ...(pdf
+          ? [{ name: pdfFile(doc.number), body: pdf, type: "application/pdf" }]
+          : []),
+        ...(sheet
+          ? [
+              ...sheet.chunks.flatMap((chunks, s) =>
+                chunks.map((text, c) => json(chunkFile(doc.number, s, c), text))
+              ),
+              // Last: a version whose workbook is there has all its rows.
+              json(workbookFile(doc.number), JSON.stringify(sheet.info)),
+            ]
+          : []),
       ])
       await tx.insert(documentVersions).values({
         documentId,
@@ -532,7 +589,8 @@ export const unshareDocument = defineAction({
 export const getDocumentPdf = defineAction({
   name: "get_document_pdf",
   title: "文件 PDF",
-  description: "Which stored PDF to stream for one version of a document.",
+  description:
+    "Which stored file to stream for one version of a document: its PDF, or for a sheet its workbook.",
   kind: "query",
   guests: true,
   mcpExcludedBecause:
@@ -541,7 +599,7 @@ export const getDocumentPdf = defineAction({
   run: async (actor, { id, version }) => {
     if (!(await accessTo(actor, id))) return null
     const [row] = await db
-      .select({ number: documentVersions.number })
+      .select({ number: documentVersions.number, kind: documentVersions.kind })
       .from(documentVersions)
       .where(
         and(
@@ -549,6 +607,9 @@ export const getDocumentPdf = defineAction({
           eq(documentVersions.number, version)
         )
       )
-    return row ? { file: pdfFile(row.number) } : null
+    if (!row) return null
+    return isSheet(row.kind)
+      ? { file: workbookFile(row.number), sheet: true }
+      : { file: pdfFile(row.number), sheet: false }
   },
 })

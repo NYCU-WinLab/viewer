@@ -392,6 +392,13 @@
 
 /* The list of sticky notes beside the pages: between the top corner and
    the tool bar. */
+/* A sheet fills the screen above the tool bar, and stays usable when
+   the screen is short. */
+@utility sheet-frame {
+  height: calc(100dvh - 14rem);
+  min-height: 20rem;
+}
+
 @utility note-list {
   max-height: calc(100dvh - 11rem);
 }

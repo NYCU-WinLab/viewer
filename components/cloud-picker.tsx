@@ -28,7 +28,7 @@ const megabytes = (bytes: number) =>
     : `${Math.max(1, Math.round(bytes / 1024))} KB`
 
 // The member's lab cloud (portal.winlab.tw/cloud), one folder at a time:
-// folders open, a PDF, Word or PowerPoint file opens as a document (or,
+// folders open, a PDF, Word, PowerPoint, Excel or CSV file opens as a document (or,
 // with documentId, becomes the next version). The top also offers what
 // others shared. Not linked yet: one button to link.
 export function CloudPicker({

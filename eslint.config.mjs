@@ -17,6 +17,8 @@ const eslintConfig = defineConfig([
     // The Nextcloud app's build output and its own dependencies.
     "nextcloud/node_modules/**",
     "nextcloud/winlab_viewer/js/**",
+    // scripts/sheet-worker.ts, bundled by `bun run build`.
+    "sheet-worker.mjs",
   ]),
 ])
 

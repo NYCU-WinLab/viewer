@@ -23,6 +23,8 @@ COPY --from=build /app/.next/standalone ./
 COPY --from=build /app/.next/static ./.next/static
 COPY --from=build /app/public ./public
 COPY --from=build /app/migrate.mjs ./migrate.mjs
+# Reads an xlsx or csv in its own process (lib/sheet/run.ts).
+COPY --from=build /app/sheet-worker.mjs ./sheet-worker.mjs
 COPY --from=build /app/drizzle ./drizzle
 USER node
 EXPOSE 3000

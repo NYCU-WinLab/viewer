@@ -36,7 +36,7 @@ import { seal } from "@/lib/seal"
 // like any other. A newer file becomes a version only when an editor
 // checks and syncs it.
 
-const KINDS = /\.(pdf|docx|pptx)$/i
+const KINDS = /\.(pdf|docx|pptx|xlsx|csv)$/i
 const path = z.string().min(1).max(2000).startsWith("/")
 const id = z.uuid().transform((value) => value.toLowerCase())
 
@@ -129,7 +129,7 @@ export const listNextcloudFiles = defineAction({
   name: "list_nextcloud_files",
   title: "Nextcloud 檔案",
   description:
-    'One folder of the member\'s own Nextcloud files ("/" is the top), with path, size, content type, fileId and when each changed. kinds "importable" (default): its folders and the PDF, Word and PowerPoint files the viewer can import. kinds "all": every folder and file agents may read, with readableAsText and extractable; this needs the member\'s opt-in "Let agents read my Nextcloud" (nextcloud_status) and hides folders outside the allowed ones and secret-looking names. Needs a linked Nextcloud account.',
+    'One folder of the member\'s own Nextcloud files ("/" is the top), with path, size, content type, fileId and when each changed. kinds "importable" (default): its folders and the PDF, Word, PowerPoint, Excel (xlsx) and CSV files the viewer can import. kinds "all": every folder and file agents may read, with readableAsText and extractable; this needs the member\'s opt-in "Let agents read my Nextcloud" (nextcloud_status) and hides folders outside the allowed ones and secret-looking names. Needs a linked Nextcloud account.',
   kind: "query",
   input: z.object({
     path: path.default("/"),
@@ -147,13 +147,13 @@ export const importNextcloudFile = defineAction({
   name: "import_nextcloud_file",
   title: "從 Nextcloud 匯入",
   description:
-    "Opens a PDF, Word or PowerPoint file from the member's Nextcloud by path as a document the member owns. A file is bound to one document by its Nextcloud file id: importing it again, after a rename or a move, opens that document when the member has access to it in the viewer, and is refused otherwise (its owner shares it with share_document). Importing never adds a version; check_nextcloud_version and sync_nextcloud_version do. With documentId the file becomes the next version of that document instead (needs edit access). Returns the document id, its version and unchanged when nothing new was stored.",
+    "Opens a PDF, Word, PowerPoint, Excel (xlsx) or CSV file from the member's Nextcloud by path as a document the member owns. A file is bound to one document by its Nextcloud file id: importing it again, after a rename or a move, opens that document when the member has access to it in the viewer, and is refused otherwise (its owner shares it with share_document). Importing never adds a version; check_nextcloud_version and sync_nextcloud_version do. With documentId the file becomes the next version of that document instead (needs edit access). Returns the document id, its version and unchanged when nothing new was stored.",
   kind: "mutation",
   input: z.object({ path, documentId: id.optional() }),
   run: async (actor, input) => {
     const fileName = input.path.split("/").pop() ?? ""
     if (!KINDS.test(fileName))
-      throw new Error("只能匯入 PDF、Word 或 PowerPoint")
+      throw new Error("只能匯入 PDF、Word、PowerPoint、Excel 或 CSV")
     if (input.documentId) await requireAccess(actor, input.documentId, "edit")
     const token = await tokenOf(actor)
     const info = await memberFileInfo(token, input.path)
@@ -352,7 +352,7 @@ export const syncNextcloudVersion = defineAction({
     if (!file) throw new Error("你的 Nextcloud 找不到這份檔案")
     const fileName = file.path.split("/").pop() ?? ""
     if (!KINDS.test(fileName))
-      throw new Error("這份檔案已不是 PDF、Word 或 PowerPoint")
+      throw new Error("這份檔案已不是 PDF、Word、PowerPoint、Excel 或 CSV")
     if (file.size > MAX_DOCUMENT_BYTES) throw new Error("檔案太大")
     // One sync of a document at a time; a second one waits (at most 30
     // seconds, on this connection only) and then finds the file stored.

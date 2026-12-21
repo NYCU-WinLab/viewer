@@ -29,7 +29,7 @@ export async function GET(
     { userId: session.user.id, via: "web" },
     { id, version: number }
   )
-  if (!found) return new Response("Not found", { status: 404 })
+  if (!found || found.sheet) return new Response("Not found", { status: 404 })
   const etag = `"${id}-${name}"`
   const cache = {
     "cache-control": "private, no-cache",

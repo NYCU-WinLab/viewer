@@ -5,12 +5,18 @@ import { DocumentActions } from "@/components/reader/document-actions"
 import { PresenceProvider, Viewers } from "@/components/reader/presence"
 import { Reader } from "@/components/reader/reader"
 import { isPageMark, isTextMark } from "@/components/reader/types"
+import { SheetView } from "@/components/sheet/sheet-view"
 import { ViewerShell } from "@/components/viewer-shell"
 import { atLeast } from "@/lib/actions/access"
 import { getArticle } from "@/lib/actions/articles"
 import { listAnnotations } from "@/lib/actions/annotations"
 import { isGuest, runAction } from "@/lib/actions/define"
-import { getDocument, listDocumentPeople } from "@/lib/actions/documents"
+import {
+  getDocument,
+  isSheet,
+  listDocumentPeople,
+} from "@/lib/actions/documents"
+import { getWorkbook } from "@/lib/actions/sheets"
 import { getSession, requireActor } from "@/lib/auth/session"
 import { claudeReady } from "@/lib/anthropic"
 import { ocrReady } from "@/lib/ocr"
@@ -39,6 +45,10 @@ export default async function DocumentPage({
     runAction(listDocumentPeople, actor, { id }),
   ])
   const kind = doc.versions.find((x) => x.number === version)?.kind
+  const workbook =
+    kind && isSheet(kind)
+      ? await runAction(getWorkbook, actor, { id, version })
+      : null
   const canRead = ocrReady() && kind === "pdf"
   const article =
     canRead && view === "article"
@@ -69,7 +79,14 @@ export default async function DocumentPage({
         page={{ label: doc.name, href: `/d/${id}`, tip: doc.ownerName }}
         actions={<Viewers />}
       >
-        {article !== undefined ? (
+        {workbook ? (
+          <SheetView
+            documentId={id}
+            version={version}
+            workbook={workbook}
+            actions={documentActions}
+          />
+        ) : article !== undefined ? (
           <ArticleReader
             key={version}
             documentId={id}
