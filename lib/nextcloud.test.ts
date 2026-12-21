@@ -67,6 +67,10 @@ test("the member token is sent only by memberFetch", async () => {
     "lib/nextcloud.ts",
     "lib/actions/nextcloud-token.ts",
     "lib/actions/nextcloud.ts",
+    // The lab cloud's own token, guarded by lib/cloud.test.ts.
+    "lib/cloud.ts",
+    "lib/actions/cloud-token.ts",
+    "lib/actions/cloud.ts",
   ]
   const touched: string[] = []
   for (const dir of ["lib", "app", "components", "scripts"])

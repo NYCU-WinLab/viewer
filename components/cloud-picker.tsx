@@ -123,7 +123,7 @@ export function CloudPicker({
             {index > 0 && <span aria-hidden>/</span>}
             <button
               type="button"
-              className="rounded-control px-1 hover:text-foreground"
+              className="min-h-10 rounded-control px-1 py-2 hover:text-foreground pointer-coarse:px-2"
               onClick={() => go(path.slice(0, index + 1))}
             >
               {place.name}
