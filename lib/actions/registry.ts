@@ -29,6 +29,13 @@ import {
   listGuestLinks,
   revokeGuestLink,
 } from "@/lib/actions/guests"
+import {
+  cloudStatus,
+  importCloudFile,
+  linkCloud,
+  listCloudFiles,
+  unlinkCloud,
+} from "@/lib/actions/cloud"
 import { getMemberAvatar, listMembers } from "@/lib/actions/members"
 import {
   checkNextcloudVersion,
@@ -99,4 +106,9 @@ export const actions: Action[] = [
   searchNextcloudFiles,
   setNextcloudAgentAccess,
   takeNextcloudDownload,
+  cloudStatus,
+  linkCloud,
+  unlinkCloud,
+  listCloudFiles,
+  importCloudFile,
 ]

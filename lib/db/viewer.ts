@@ -40,6 +40,9 @@ export const documents = pgTable(
     // Nextcloud's own id of the file: the same after a rename or a move,
     // and for every member the file is shared with.
     nextcloudFileId: text(),
+    // The lab cloud's (portal /cloud) id of the file it was imported from.
+    // A file there never changes: a new upload is a new file.
+    cloudFileId: text(),
     createdAt: timestamp({ withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp({ withTimezone: true }).defaultNow().notNull(),
   },
@@ -47,6 +50,7 @@ export const documents = pgTable(
     index().on(table.ownerId),
     index().on(table.nextcloudUser, table.nextcloudPath),
     index().on(table.nextcloudFileId),
+    index().on(table.cloudFileId),
   ]
 )
 
@@ -228,6 +232,24 @@ export const nextcloudTokens = pgTable("nextcloud_tokens", {
   accessToken: text().notNull(),
   refreshToken: text().notNull(),
   expiresAt: timestamp({ withTimezone: true }).notNull(),
+  createdAt: timestamp({ withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp({ withTimezone: true }).defaultNow().notNull(),
+})
+
+// A member's link to the lab cloud (portal /cloud), through the viewer's
+// portal /developers application on Keycloak with the scope cloud (portal
+// issue 721). Both tokens are sealed (lib/seal.ts); Keycloak rotates the
+// refresh token on use, so a refresh holds this row's lock. sub is the
+// Keycloak account that consented: always the member's own.
+export const cloudTokens = pgTable("cloud_tokens", {
+  userId: uuid()
+    .primaryKey()
+    .references(() => user.id, { onDelete: "cascade" }),
+  sub: text().notNull(),
+  accessToken: text().notNull(),
+  refreshToken: text().notNull(),
+  expiresAt: timestamp({ withTimezone: true }).notNull(),
+  refreshExpiresAt: timestamp({ withTimezone: true }).notNull(),
   createdAt: timestamp({ withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp({ withTimezone: true }).defaultNow().notNull(),
 })

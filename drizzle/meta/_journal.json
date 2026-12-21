@@ -85,6 +85,13 @@
       "when": 1797115712999,
       "tag": "0011_abnormal_archangel",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1797826378127,
+      "tag": "0012_acoustic_bug",
+      "breakpoints": true
     }
   ]
 }
