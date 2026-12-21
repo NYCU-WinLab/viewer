@@ -50,6 +50,16 @@ for (const action of actions) {
     problems.push(`${action.name}: title must be Chinese, as members call it`)
   if (action.description.length < 40)
     problems.push(`${action.name}: description too short for an agent`)
+  if (action.destructive && action.kind !== "mutation")
+    problems.push(`${action.name}: only a mutation can be destructive`)
+  if (
+    action.kind === "mutation" &&
+    /^(delete|remove|rename|edit|unshare|revoke|unlink)_/.test(action.name) &&
+    !action.destructive
+  )
+    problems.push(
+      `${action.name}: set destructive: true (MCP hints and confirm)`
+    )
   if (
     action.mcpExcludedBecause !== undefined &&
     !action.mcpExcludedBecause.trim()

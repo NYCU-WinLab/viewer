@@ -370,6 +370,7 @@ export const renameDocument = defineAction({
   description:
     "Renames a document (the name shown in lists and the breadcrumb). Needs edit access; the file and its versions stay as they are.",
   kind: "mutation",
+  destructive: true,
   input: z.object({
     id,
     name: z.string().trim().min(1, "名稱不能空白").max(200),
@@ -390,6 +391,7 @@ export const deleteDocument = defineAction({
   description:
     "Deletes a document the member owns, with every version, mark and comment. Cannot be undone.",
   kind: "mutation",
+  destructive: true,
   input: z.object({ id }),
   run: async (actor, { id }) => {
     await requireAccess(actor, id, "owner")
@@ -462,6 +464,7 @@ export const shareDocument = defineAction({
   description:
     "Shares a document with a lab member (id from list_members) as view, comment or edit, or changes their role. Needs edit access; only the owner can hand out edit or change an editor's role. A member who had no access is mailed a link to the document from the lab's address through portal.winlab.tw; mailed says whether that worked and mailError why not (the share holds either way). A role change sends no mail, nor does sharing again within a day of the last mail to that member about this document.",
   kind: "mutation",
+  destructive: true,
   input: z.object({ id, memberId: z.string().min(1), role }),
   run: async (actor, input) => {
     const before = await requireAccess(actor, input.id, "edit")
@@ -555,6 +558,7 @@ export const unshareDocument = defineAction({
   description:
     "Stops sharing a document with a member (userId from list_document_shares). Needs edit access; only the owner can remove an editor.",
   kind: "mutation",
+  destructive: true,
   input: z.object({
     id,
     userId: z.uuid().transform((value) => value.toLowerCase()),

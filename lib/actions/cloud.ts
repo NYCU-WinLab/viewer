@@ -107,6 +107,7 @@ export const unlinkCloud = defineAction({
   description:
     "Forgets the member's lab cloud link and ends it at Keycloak. Documents already imported stay, with the same access.",
   kind: "mutation",
+  destructive: true,
   input: z.object({}),
   run: async (actor) => {
     const [row] = await db

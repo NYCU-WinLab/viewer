@@ -2,6 +2,7 @@ import { createMcpHandler, McpServer } from "@modelcontextprotocol/server"
 
 import { runAction } from "@/lib/actions/define"
 import { actions } from "@/lib/actions/registry"
+import packageJson from "@/package.json"
 
 export const instructions =
   "WinLab Viewer, where NYCU Wireless Internet Lab members read PDF, Word and PowerPoint documents together, mark them and leave sticky-note comments. Every tool acts as the signed-in member, with exactly the permissions the web app gives them. Start with whoami."
@@ -12,7 +13,8 @@ export const instructions =
 export const mcpHandler = createMcpHandler(({ authInfo }) => {
   const userId = authInfo?.extra?.userId
   const server = new McpServer(
-    { name: "winlab-viewer", version: "0.1.0" },
+    // SemVer, from package.json: raise it when the tools change.
+    { name: "winlab-viewer", version: packageJson.version },
     { instructions }
   )
   for (const action of actions) {
@@ -23,7 +25,13 @@ export const mcpHandler = createMcpHandler(({ authInfo }) => {
         title: action.title,
         description: action.description,
         inputSchema: action.input,
-        annotations: { readOnlyHint: action.kind === "query" },
+        // All three, always: a client that finds a hint missing assumes the
+        // worst (every tool writes and destroys) and asks every time.
+        annotations: {
+          title: action.title,
+          readOnlyHint: action.kind === "query",
+          destructiveHint: action.destructive === true,
+        },
       },
       async (input) => {
         if (typeof userId !== "string") throw new Error("not signed in")
