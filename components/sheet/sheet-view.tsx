@@ -259,9 +259,10 @@ function SheetGrid({
     { frozenRows: true, frozenCols: false, z: "z-2" },
     { frozenRows: false, frozenCols: true, z: "z-2" },
     { frozenRows: false, frozenCols: false, z: "z-1" },
-    // Merges that start in the frozen columns and reach past them.
-    { frozenRows: true, frozenCols: "across", z: "z-3" },
-    { frozenRows: false, frozenCols: "across", z: "z-2" },
+    // Merges that start in the frozen columns and reach past them, above
+    // the line where the frozen columns end, as Excel draws them.
+    { frozenRows: true, frozenCols: "across", z: "z-5" },
+    { frozenRows: false, frozenCols: "across", z: "z-5" },
   ]
 
   const cellBox = (
