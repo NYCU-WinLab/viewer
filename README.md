@@ -60,9 +60,10 @@ viewer.winlab.tw deploys on every push to `main`. The release workflow retags th
 1. In your Keycloak realm, create a confidential OpenID Connect client with the redirect URI `<BETTER_AUTH_URL>/api/auth/callback/keycloak`, and put its ID and secret in `.env`. Give its service account `view-users`, so sharing can list lab members and `/mcp` can check that a member still exists.
 2. In Nextcloud, create an app password for the account that holds the files, create the folder `NEXTCLOUD_ROOT` in it, and put both in `.env`.
 3. Optional: to let members import from their own Nextcloud, create an OAuth 2 client there with the redirect URI `<BETTER_AUTH_URL>/nextcloud/callback` and put it in `.env`. To add "Open in Viewer" (在 Viewer 打開) to the Nextcloud file menu, build and install the app in [nextcloud/](nextcloud/) (`npm ci && npm run build`, then `./install.sh`).
-4. Open `BETTER_AUTH_URL`, sign in and press Upload (上傳) in the top right.
-5. For MCP, create a public OpenID Connect client in the same realm (`viewer-mcp`): standard flow with PKCE S256, the redirect URI `http://localhost:3118/callback`, and an audience mapper that adds `<BETTER_AUTH_URL>/mcp` to the access token. [NYCU-WinLab/pki](https://github.com/NYCU-WinLab/pki) `keycloak/apply-mcp-client.sh` does this from a JSON file.
-6. Sign in on the website once, so your account exists here. Then add the MCP server to a client, for example `claude mcp add --transport http viewer <BETTER_AUTH_URL>/mcp --client-id viewer-mcp --callback-port 3118`, and ask it to call `whoami`.
+4. Optional: to let members open files from the lab cloud (portal.winlab.tw/cloud), register an application on the portal's `/developers` page with the redirect URI `<BETTER_AUTH_URL>/cloud/callback`, ask for the 雲端檔案 (`cloud`) scope, and put its client ID in `CLOUD_CLIENT_ID` once a portal admin approves it. A confidential application also needs `CLOUD_CLIENT_SECRET`.
+5. Open `BETTER_AUTH_URL`, sign in and press Upload (上傳) in the top right.
+6. For MCP, create a public OpenID Connect client in the same realm (`viewer-mcp`): standard flow with PKCE S256, the redirect URI `http://localhost:3118/callback`, and an audience mapper that adds `<BETTER_AUTH_URL>/mcp` to the access token. [NYCU-WinLab/pki](https://github.com/NYCU-WinLab/pki) `keycloak/apply-mcp-client.sh` does this from a JSON file.
+7. Sign in on the website once, so your account exists here. Then add the MCP server to a client, for example `claude mcp add --transport http viewer <BETTER_AUTH_URL>/mcp --client-id viewer-mcp --callback-port 3118`, and ask it to call `whoami`.
 
 ## Configure
 
